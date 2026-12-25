@@ -4,7 +4,7 @@
   "description": "Modern real-time acoustic visualizer for the web.",
   "scripts": {
     "test": "npm run test:analysis",
-    "test:analysis": "tsc -p tsconfig.tests.json && node .test-dist/tests/synthetic-analysis.js && node tests/wasm-acoustic.cjs",
+    "test:analysis": "tsc -p tsconfig.tests.json && node .test-dist/tests/synthetic-analysis.js && node tests/wasm-acoustic.cjs && node tests/audio-import.cjs",
     "build:wasm": "node scripts/build-acoustic-wasm.cjs",
     "build": "webpack --mode=production && node scripts/prepare-sites-build.cjs",
     "start": "webpack serve --mode=development",
@@ -22,6 +22,7 @@
   "dependencies": {
     "@material-ui/core": "^4.11.3",
     "@material-ui/icons": "^4.11.2",
+    "@mgz-dev/alac": "0.1.1",
     "@types/lodash.debounce": "^4.0.6",
     "@types/react-dom": "^17.0.2",
     "jsfft": "0.0.4",

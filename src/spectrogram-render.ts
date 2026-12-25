@@ -55,6 +55,10 @@ export class SpectrogramGPURenderer {
 
     private gradientTexture: WebGLTexture | null = null;
 
+    public readonly maxTextureSize: number;
+
+    private framesPerRow = 1;
+
     private spectrogramWidth: number;
 
     private spectrogramHeight: number;
@@ -95,6 +99,7 @@ export class SpectrogramGPURenderer {
         scaleSamplerUniform: WebGLUniformLocation;
         gradientSamplerUniform: WebGLUniformLocation;
         spectrogramOffsetUniform: WebGLUniformLocation;
+        frameLayoutUniform: WebGLUniformLocation;
         spectrogramLengthUniform: WebGLUniformLocation;
         spectrogramDataStartUniform: WebGLUniformLocation;
         spectrogramDataEndUniform: WebGLUniformLocation;
@@ -113,6 +118,7 @@ export class SpectrogramGPURenderer {
             throw new Error('Unable to create WebGL context');
         }
         this.ctx = ctx;
+        this.maxTextureSize = ctx.getParameter(ctx.MAX_TEXTURE_SIZE);
 
         if (this.ctx.getExtension('OES_texture_float') === null) {
             throw new Error('OES_texture_float extension is not supported');
@@ -142,6 +148,10 @@ export class SpectrogramGPURenderer {
             spectrogramOffsetUniform: this.getUniformLocation(
                 program,
                 FragmentShader.uniforms.uSpectrogramOffset.variableName
+            ),
+            frameLayoutUniform: this.getUniformLocation(
+                program,
+                FragmentShader.uniforms.uFrameLayout.variableName
             ),
             spectrogramLengthUniform: this.getUniformLocation(
                 program,
@@ -226,6 +236,12 @@ export class SpectrogramGPURenderer {
         this.ctx.useProgram(this.program.program);
         this.ctx.uniform1f(this.program.spectrogramOffsetUniform, this.spectrogramOffset);
         this.ctx.uniform1f(this.program.spectrogramLengthUniform, this.spectrogramLength);
+        this.ctx.uniform3f(
+            this.program.frameLayoutUniform,
+            this.framesPerRow,
+            this.spectrogramWidth,
+            this.spectrogramHeight
+        );
         this.ctx.uniform1f(
             this.program.spectrogramDataStartUniform,
             this.parameters!.spectrogramDataStart
@@ -396,7 +412,53 @@ export class SpectrogramGPURenderer {
         const previousLength = this.lastSpectrogramLength;
         this.ctx.bindTexture(this.ctx.TEXTURE_2D, this.spectrogramTexture);
 
-        if (forceFullRender || this.lastSpectrogramStart === null) {
+        this.spectrogramWidth = circular2dQueue.width;
+        this.spectrogramHeight = circular2dQueue.height;
+        this.framesPerRow = Math.ceil(circular2dQueue.width / this.maxTextureSize);
+        if (this.framesPerRow > 1) {
+            // Pack consecutive frequency frames side by side. Upload the tail
+            // separately to avoid a second, padded copy of the entire cache.
+            const gl = this.ctx;
+            const rowSize = this.framesPerRow * circular2dQueue.height;
+            const data = circular2dQueue.data;
+            const rows = Math.floor(data.length / rowSize);
+            const tail = data.length - rows * rowSize;
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                gl.LUMINANCE,
+                rowSize,
+                rows + (tail ? 1 : 0),
+                0,
+                gl.LUMINANCE,
+                gl.FLOAT,
+                null
+            );
+            gl.texSubImage2D(
+                gl.TEXTURE_2D,
+                0,
+                0,
+                0,
+                rowSize,
+                rows,
+                gl.LUMINANCE,
+                gl.FLOAT,
+                data.subarray(0, rows * rowSize)
+            );
+            if (tail) {
+                gl.texSubImage2D(
+                    gl.TEXTURE_2D,
+                    0,
+                    0,
+                    rows,
+                    tail,
+                    1,
+                    gl.LUMINANCE,
+                    gl.FLOAT,
+                    data.subarray(rows * rowSize)
+                );
+            }
+        } else if (forceFullRender || this.lastSpectrogramStart === null) {
             this.ctx.texImage2D(
                 this.ctx.TEXTURE_2D,
                 0,

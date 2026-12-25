@@ -25,8 +25,13 @@ const ENGLISH: { [key: string]: string } = {
     '正在渲染当前视野…': 'Rendering the current view…',
     无法分析此音频: 'Unable to analyze this audio',
     '整段分析完成，可自由拖动播放': 'Full analysis complete · Drag or play freely',
-    '录音较长，已暂停语谱图渲染，请先放大视图':
-        'This recording is long, so spectrogram rendering is paused. Zoom in to render a view',
+    '当前录音过长，请拖选片段后点击「扩选」': 'Long recording · Select a section and expand it',
+    '当前录音过长，已暂停语谱分析': 'Recording too long for this view',
+    '请拖选不超过 {n} 秒的片段，点击「扩选」开始分析。':
+        'Drag to select up to {n} seconds, then click Expand to analyze.',
+    已选时长: 'Selected duration',
+    音频导入: 'Audio import',
+    '解码失败，请检查文件或转为 PCM WAV': 'Decode failed. Check the file or try PCM WAV.',
     '当前视野已渲染，可继续放大查看细节': 'Current view rendered · Zoom in further for more detail',
     '语谱图已就绪，声学轨迹后台加载中…':
         'Spectrogram ready · Loading acoustic tracks in the background…',

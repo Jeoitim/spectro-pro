@@ -7,6 +7,7 @@ import {
     PitchAlgorithm,
     RealtimeAnalysisPrecision,
 } from './analysis';
+import { decodeFile } from './audio-import';
 import { AURORA_GRADIENT } from './color-util';
 import initialiseControlsUi from './controls-ui';
 import {
@@ -25,6 +26,7 @@ import {
 } from './controls-ui/App';
 import { t } from './i18n';
 import { Circular2DBuffer, clamp, frequencyToScale, scaleToFrequency } from './math-util';
+import { analysisLimitSeconds } from './offline-limit';
 import { getPlotSelectionTheme } from './plot-theme';
 import { SpectrogramWindowFunction } from './spectrogram';
 import { RenderParameters, SpectrogramGPURenderer } from './spectrogram-render';
@@ -43,8 +45,6 @@ const PITCH_FLOOR_HZ = 75;
 const PITCH_CEILING_HZ = 500;
 const INTENSITY_FLOOR_DB_SPL = 50;
 const INTENSITY_CEILING_DB_SPL = 100;
-const MAX_OFFLINE_SPECTROGRAM_BYTES = 64 * 1024 * 1024;
-const LONG_RECORDING_SECONDS = 180;
 
 interface ModeConfiguration {
     windowSize: number;
@@ -585,7 +585,10 @@ class SpectroEngine {
         const activeMedia = this.activeMedia();
         if (activeMedia !== null) {
             const cache = activeMedia.modes[this.mode];
-            if (cache !== undefined) {
+            if (
+                cache !== undefined &&
+                (cache.complete || this.shouldLoadLongRecordingView(activeMedia))
+            ) {
                 this.reanalyzeMediaCache(activeMedia, this.mode, cache, formantParametersChanged);
             }
         }
@@ -642,6 +645,7 @@ class SpectroEngine {
         this.saveActiveView();
         this.stop();
         this.activeMediaId = null;
+        this.restoreView();
         this.notifyMediaLibrary();
         this.notifyTransport();
         this.resetSession();
@@ -726,45 +730,37 @@ class SpectroEngine {
         }
     }
 
-    async startFile(arrayBuffer: ArrayBuffer, name: string) {
+    async startFile(file: File) {
+        const { name } = file;
+        const id = `media-${Date.now()}-${(this.mediaSequence += 1)}`;
         this.ui.setPlayState('loading-file', name, '正在解码音频…');
-
+        const task = { id: id + ':decode', label: '音频导入', sourceName: name, progress: null };
+        this.updateAnalysisTask({ ...task, status: 'running', detail: '正在解码音频…' });
+        let audio;
         try {
-            const audioCtx = this.createAudioContext();
-            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-            const mono = new Float32Array(audioBuffer.length);
-            for (let channel = 0; channel < audioBuffer.numberOfChannels; channel += 1) {
-                const channelData = audioBuffer.getChannelData(channel);
-                for (let i = 0; i < mono.length; i += 1) {
-                    mono[i] += channelData[i] / audioBuffer.numberOfChannels;
-                }
-            }
-            await audioCtx.close();
-            const item: MediaItem = {
-                id: `media-${Date.now()}-${(this.mediaSequence += 1)}`,
-                name,
-                type: 'file',
-                state: 'analyzing',
-                durationSeconds: mono.length / audioBuffer.sampleRate,
-                sampleRate: audioBuffer.sampleRate,
-                samples: mono,
-                modes: {},
-                views: {},
-                edited: false,
-            };
-            this.saveActiveView();
-            this.mediaItems.push(item);
-            this.activeMediaId = item.id;
-            this.notifyMediaLibrary();
-            this.notifyTransport();
-            await this.showOrAnalyzeMedia(item);
+            audio = await decodeFile(file, () => this.createAudioContext());
+            if (!audio.samples.length) throw new Error('Empty audio');
         } catch (error) {
-            this.ui.setPlayState(
-                'stopped',
-                name,
-                error instanceof Error ? error.message : '无法读取此音频'
-            );
+            console.warn('Audio import failed', error);
+            const detail = '解码失败，请检查文件或转为 PCM WAV';
+            this.updateAnalysisTask({ ...task, label: detail, status: 'error', detail: '' });
+            this.ui.setPlayState('stopped', name, detail);
+            return;
         }
+        this.removeAnalysisTasksForMedia(id);
+        const item: MediaItem = {
+            id,
+            name,
+            type: 'file',
+            state: 'analyzing',
+            durationSeconds: audio.samples.length / audio.sampleRate,
+            ...audio,
+            modes: {},
+            views: {},
+            edited: false,
+        };
+        this.mediaItems.push(item);
+        await this.selectMedia(item.id);
     }
 
     stop() {
@@ -785,7 +781,7 @@ class SpectroEngine {
         this.resetSession();
     }
 
-    selectMedia(id: string | null) {
+    async selectMedia(id: string | null) {
         this.clearReturnView();
         this.saveActiveView();
         this.stop();
@@ -793,8 +789,19 @@ class SpectroEngine {
             this.selection = null;
             this.playbackRange = null;
             this.ui.updateSelection(null);
+            this.playbackOffsetSeconds = 0;
+            this.sessionElapsedSeconds = 0;
+        }
+        if (this.visibleMediaAnalysisTimer !== null) {
+            window.clearTimeout(this.visibleMediaAnalysisTimer);
+            this.visibleMediaAnalysisTimer = null;
         }
         this.activeMediaId = id;
+        const view = this.activeMedia()?.views[this.mode] || { zoom: 1, timeOffset: 0 };
+        this.timeOffset = view.timeOffset;
+        this.renderParameters = { ...this.renderParameters, ...view };
+        this.ui.updateZoom(view.zoom);
+        this.ui.updateTimeOffset(view.timeOffset);
         this.notifyMediaLibrary();
         this.notifyTransport();
         if (id === null) {
@@ -805,13 +812,14 @@ class SpectroEngine {
                 SPECTROGRAM_HEIGHT,
                 1
             );
+            this.renderer.updateParameters({ zoom: 1 });
             this.clearVisualHistory();
             this.ui.setPlayState('stopped', '麦克风', '点击麦克风开始新的录音分段');
             return;
         }
         const item = this.activeMedia();
         if (item !== null) {
-            this.showOrAnalyzeMedia(item);
+            await this.showOrAnalyzeMedia(item);
         }
     }
 
@@ -1019,7 +1027,11 @@ class SpectroEngine {
     }
 
     selectRange(xStart: number, xEnd: number) {
-        if (xStart < 0 || xEnd < 0 || this.analysisHistory.length === 0) {
+        if (
+            xStart < 0 ||
+            xEnd < 0 ||
+            (this.activeMedia() === null && this.analysisHistory.length === 0)
+        ) {
             this.selection = null;
             this.playbackRange = null;
             this.ui.updateSelection(null);
@@ -1169,32 +1181,20 @@ class SpectroEngine {
 
     fitSelection() {
         const item = this.activeMedia();
-        if (item === null || this.selection === null || this.analysisHistory.length < 2) {
-            return;
-        }
+        if (!item || !this.selection || this.selection.durationSeconds <= 0) return;
+        // Both the waveform and a partial cache use absolute file coordinates.
+        const config = modeConfiguration(this.mode, item.sampleRate, this.customWindowLengthMs);
+        const hop = config.hopSize / item.sampleRate;
         const cache = item.modes[this.mode];
-        if (cache === undefined) {
-            return;
-        }
-        const hopSeconds = cache.windowStepSize / item.sampleRate;
-        const fullStartSeconds = this.analysisHistory[0].timeSeconds - hopSeconds / 2;
-        const fullEndSeconds =
-            this.analysisHistory[this.analysisHistory.length - 1].timeSeconds + hopSeconds / 2;
-        const fullDuration = Math.max(hopSeconds, fullEndSeconds - fullStartSeconds);
-        const selectionStart = clamp(
-            this.selection.startSeconds,
-            fullStartSeconds,
-            fullEndSeconds - hopSeconds
-        );
-        const selectionEnd = clamp(
-            this.selection.endSeconds,
-            selectionStart + hopSeconds,
-            fullEndSeconds
-        );
-        const selectedDuration = Math.max(hopSeconds * 2, selectionEnd - selectionStart);
-        const zoom = clamp(fullDuration / selectedDuration, 1, 64);
+        const fullDuration = cache?.complete ? cache.windowCount * hop : item.durationSeconds;
+        const fullEnd = cache?.complete
+            ? fullDuration + (cache.windowSize / item.sampleRate - hop) / 2
+            : fullDuration;
+        const selectedDuration = Math.max(2 * hop, this.selection.durationSeconds);
+        const zoom = Math.max(1, fullDuration / selectedDuration);
+        const selectionEnd = this.selection.endSeconds;
         const maximumOffset = Math.max(0, 1 - 1 / zoom);
-        const offset = clamp((fullEndSeconds - selectionEnd) / fullDuration, 0, maximumOffset);
+        const offset = clamp((fullEnd - selectionEnd) / fullDuration, 0, maximumOffset);
         const currentZoom = Math.max(1, this.renderParameters.zoom || 1);
         if (Math.abs(currentZoom - zoom) < 1e-9 && Math.abs(this.timeOffset - offset) < 1e-9) {
             return;
@@ -1355,11 +1355,11 @@ class SpectroEngine {
 
     private async showOrAnalyzeMedia(item: MediaItem) {
         const cache = item.modes[this.mode];
+        if (this.shouldDeferLongRecording(item) && !this.shouldLoadLongRecordingView(item)) {
+            this.displayDeferredLongRecording(item);
+            return;
+        }
         if (cache !== undefined) {
-            if (this.shouldDeferLongRecording(item) && !this.shouldLoadLongRecordingView(item)) {
-                this.displayDeferredLongRecording(item);
-                return;
-            }
             if (
                 this.shouldLoadLongRecordingView(item) &&
                 !this.cacheCoversVisibleView(item, cache)
@@ -1373,11 +1373,6 @@ class SpectroEngine {
                 return;
             }
             this.displayMediaCache(item, cache);
-            return;
-        }
-        if (this.shouldDeferLongRecording(item) && !this.shouldLoadLongRecordingView(item)) {
-            item.state = 'ready';
-            this.displayDeferredLongRecording(item);
             return;
         }
         await this.analyzeMedia(item, this.mode, true);
@@ -1396,37 +1391,26 @@ class SpectroEngine {
         }, 80);
     }
 
-    private shouldDeferLongRecording(item: MediaItem) {
+    private analysisLimit(item: MediaItem) {
         const config = modeConfiguration(this.mode, item.sampleRate, this.customWindowLengthMs);
-        const frameCount = Math.max(
-            1,
-            Math.floor(Math.max(0, item.samples.length - config.windowSize) / config.hopSize) + 1
-        );
-        return (
-            item.durationSeconds > LONG_RECORDING_SECONDS ||
-            frameCount * SPECTROGRAM_HEIGHT * Float32Array.BYTES_PER_ELEMENT >
-                MAX_OFFLINE_SPECTROGRAM_BYTES
+        return analysisLimitSeconds(
+            item.sampleRate,
+            config.windowSize,
+            config.hopSize,
+            SPECTROGRAM_HEIGHT,
+            this.renderer.maxTextureSize
         );
     }
 
+    private shouldDeferLongRecording(item: MediaItem) {
+        return item.durationSeconds > this.analysisLimit(item);
+    }
+
     private shouldLoadLongRecordingView(item: MediaItem) {
-        if (!this.shouldDeferLongRecording(item)) {
-            return false;
-        }
         const zoom = Math.max(1, this.renderParameters.zoom || 1);
-        const visibleDurationSeconds = item.durationSeconds / zoom;
-        const config = modeConfiguration(this.mode, item.sampleRate, this.customWindowLengthMs);
-        const visibleSampleCount = Math.ceil(visibleDurationSeconds * item.sampleRate);
-        const visibleFrameCount = Math.max(
-            1,
-            Math.floor(Math.max(0, visibleSampleCount - config.windowSize) / config.hopSize) + 1
-        );
-        const estimatedSpectrogramBytes =
-            visibleFrameCount * SPECTROGRAM_HEIGHT * Float32Array.BYTES_PER_ELEMENT;
         return (
-            zoom > 1 &&
-            visibleDurationSeconds <= LONG_RECORDING_SECONDS &&
-            estimatedSpectrogramBytes <= MAX_OFFLINE_SPECTROGRAM_BYTES
+            this.shouldDeferLongRecording(item) &&
+            item.durationSeconds / zoom <= this.analysisLimit(item) + 1e-8
         );
     }
 
@@ -1454,30 +1438,34 @@ class SpectroEngine {
     }
 
     private displayDeferredLongRecording(item: MediaItem) {
+        item.state = 'ready';
+        this.notifyMediaLibrary();
         this.sampleRate = item.sampleRate;
         this.analysisHistory = [];
-        this.spectrogramBuffer.clear();
+        this.statistics = emptyStatistics();
+        this.showEmptySnapshot();
+        this.ui.updateCursor(null);
+        this.spectrogramBuffer = new Circular2DBuffer(Float32Array, 2, SPECTROGRAM_HEIGHT, 1);
         this.waveformRenderer.setOfflineSamples(item.samples, item.sampleRate);
         this.waveformRenderer.setOfflinePulseTimes([]);
         this.renderer.updateParameters({
             sampleRate: item.sampleRate,
             spectrogramDataStart: 0,
             spectrogramDataEnd: 0,
-            zoom: 1,
-            timeOffset: 0,
+            zoom: this.renderParameters.zoom,
+            timeOffset: this.timeOffset,
         });
         this.renderer.updateSpectrogram(this.spectrogramBuffer, true);
-        this.renderParameters = { ...this.renderParameters, zoom: 1, timeOffset: 0 };
-        this.timeOffset = 0;
-        this.ui.updateZoom(1);
-        this.ui.updateTimeOffset(0);
-        this.ui.setPlayState('stopped', item.name, '录音较长，已暂停语谱图渲染，请先放大视图');
+        this.ui.setPlayState('stopped', item.name, '当前录音过长，请拖选片段后点击「扩选」');
         this.notifyTransport();
         this.overlayDirty = true;
     }
 
     private async analyzeMedia(item: MediaItem, mode: SpectrogramMode, displayWhenReady: boolean) {
-        if (this.shouldDeferLongRecording(item) && !this.shouldLoadLongRecordingView(item)) {
+        if (
+            this.shouldDeferLongRecording(item) &&
+            (!displayWhenReady || !this.shouldLoadLongRecordingView(item))
+        ) {
             item.state = 'ready';
             this.notifyMediaLibrary();
             if (displayWhenReady && this.activeMediaId === item.id) {
@@ -1542,11 +1530,8 @@ class SpectroEngine {
                 Math.ceil(endSeconds * item.sampleRate) + config.windowSize
             );
             const samplesLength = Math.max(0, samplesEnd - samplesStart);
-            const analysisInput = isLongRecording
-                ? new Float32Array(item.samples.subarray(samplesStart, samplesEnd))
-                : new Float32Array(item.samples);
             const result = await offThreadGenerateEntireSpectrogram(
-                analysisInput,
+                item.samples,
                 {
                     windowSize: config.windowSize,
                     fftSize: config.fftSize,
@@ -1555,8 +1540,8 @@ class SpectroEngine {
                     scaleSize: SPECTROGRAM_HEIGHT,
                     windowFunction: this.windowFunction,
                 },
-                isLongRecording ? 0 : samplesStart,
-                isLongRecording ? analysisInput.length : samplesLength,
+                samplesStart,
+                samplesLength,
                 (completed, total) => {
                     if (
                         requestSequence === this.offlineAnalysisRequestSequence &&
@@ -1616,6 +1601,11 @@ class SpectroEngine {
             });
             this.notifyMediaLibrary();
             if (displayWhenReady && this.activeMediaId === item.id && this.mode === mode) {
+                if (isLongRecording && !this.shouldLoadLongRecordingView(item)) {
+                    this.removeAnalysisTasksForMedia(item.id);
+                    this.displayDeferredLongRecording(item);
+                    return;
+                }
                 this.displayMediaCache(item, cache);
             }
             void this.reanalyzeMediaCache(item, mode, cache);
@@ -1852,6 +1842,11 @@ class SpectroEngine {
             const results = await Promise.allSettled(
                 jobs.map((job) =>
                     retryTask(job.task).finally(() => {
+                        if (
+                            item.modes[mode] !== cache ||
+                            analysisRevision !== this.acousticAnalysisRevision
+                        )
+                            return;
                         completedJobs[job.layer] += 1;
                         this.updateAnalysisTask({
                             id: `${taskPrefix}:${job.layer === 'pitch' ? 'pitch' : 'formants'}`,
@@ -1953,7 +1948,11 @@ class SpectroEngine {
             });
             cache.analysisRevision = retryIncompleteLayers ? -1 : analysisRevision;
             cache.acousticRetryCount = retryIncompleteLayers ? cache.acousticRetryCount + 1 : 0;
-            if (this.activeMediaId === item.id && this.mode === mode) {
+            if (
+                this.activeMediaId === item.id &&
+                this.mode === mode &&
+                (cache.complete || this.shouldLoadLongRecordingView(item))
+            ) {
                 this.analysisHistory = cache.analyses;
                 this.waveformRenderer.setOfflinePulseTimes(cache.pulseTimes);
                 this.rebuildStatisticsFromHistory();
@@ -2010,13 +2009,16 @@ class SpectroEngine {
         this.analysisHistory = cache.analyses;
         this.waveformRenderer.setOfflineSamples(item.samples, item.sampleRate);
         this.waveformRenderer.setOfflinePulseTimes(cache.pulseTimes);
+        // Offline caches are immutable. Avoid copying the full spectrogram on every pan.
         this.spectrogramBuffer = new Circular2DBuffer(
-            Float32Array,
+            cache.windowCount >= 2 ? cache.spectrogram : Float32Array,
             Math.max(2, cache.windowCount),
             SPECTROGRAM_HEIGHT,
-            1
+            1,
+            0,
+            cache.windowCount
         );
-        this.spectrogramBuffer.enqueue(cache.spectrogram);
+        if (cache.windowCount === 1) this.spectrogramBuffer.data.set(cache.spectrogram);
         this.renderer.updateParameters({
             sampleRate: item.sampleRate,
             windowSize: cache.fftSize,
@@ -2089,15 +2091,13 @@ class SpectroEngine {
         this.playbackRate = clamp(playbackRate, 1, 3);
         this.playbackDirection = playbackDirection;
         const audioCtx = this.createAudioContext();
-        const buffer = audioCtx.createBuffer(1, item.samples.length, item.sampleRate);
-        if (this.playbackDirection > 0) {
-            buffer.copyToChannel(new Float32Array(item.samples), 0);
-        } else {
-            const reversedSamples = buffer.getChannelData(0);
-            for (let index = 0; index < item.samples.length; index += 1) {
-                reversedSamples[index] = item.samples[item.samples.length - index - 1];
-            }
-        }
+        // Auditioning a short selection must not duplicate the whole recording.
+        const first = Math.floor(rangeStart * item.sampleRate);
+        const last = Math.min(item.samples.length, Math.ceil(rangeEnd * item.sampleRate));
+        const buffer = audioCtx.createBuffer(1, Math.max(1, last - first), item.sampleRate);
+        const channel = buffer.getChannelData(0);
+        channel.set(item.samples.subarray(first, last));
+        if (this.playbackDirection < 0) channel.reverse();
         const source = audioCtx.createBufferSource();
         source.buffer = buffer;
         source.playbackRate.value = this.playbackRate;
@@ -2124,8 +2124,8 @@ class SpectroEngine {
         });
         const sourceOffsetSeconds =
             this.playbackDirection > 0
-                ? this.playbackOffsetSeconds
-                : item.durationSeconds - this.playbackOffsetSeconds;
+                ? this.playbackOffsetSeconds - first / item.sampleRate
+                : last / item.sampleRate - this.playbackOffsetSeconds;
         const sourceDurationSeconds =
             this.playbackDirection > 0
                 ? rangeEnd - this.playbackOffsetSeconds
@@ -2293,6 +2293,12 @@ class SpectroEngine {
             durationSeconds: item?.durationSeconds || 0,
             viewStartSeconds,
             viewEndSeconds: Math.max(viewStartSeconds, viewEndSeconds),
+            deferredLimit:
+                item &&
+                this.shouldDeferLongRecording(item) &&
+                !this.shouldLoadLongRecordingView(item)
+                    ? this.analysisLimit(item)
+                    : null,
             isPlaying: this.playbackIsPlaying,
         };
         this.ui.updateTransport(snapshot);
@@ -2501,10 +2507,19 @@ class SpectroEngine {
 
     private updateSnapshotAtPlaybackOffset(force: boolean = false) {
         const item = this.activeMedia();
-        if (item === null || this.analysisHistory.length === 0) {
+        if (item === null) return;
+        const cache = item.modes[this.mode];
+        if (
+            this.analysisHistory.length === 0 ||
+            (cache &&
+                !cache.complete &&
+                (this.playbackOffsetSeconds < cache.dataStartSeconds ||
+                    this.playbackOffsetSeconds > cache.dataEndSeconds))
+        ) {
+            this.sessionElapsedSeconds = this.playbackOffsetSeconds;
+            this.showEmptySnapshot();
             return;
         }
-        const cache = item.modes[this.mode];
         const targetIndex =
             cache !== undefined && !cache.complete
                 ? this.analysisIndexAtTime(this.playbackOffsetSeconds)
@@ -2525,8 +2540,12 @@ class SpectroEngine {
         this.sessionElapsedSeconds = 0;
         this.lastUiUpdate = 0;
         this.clearVisualHistory();
+        this.showEmptySnapshot();
+    }
+
+    private showEmptySnapshot() {
         this.ui.updateSnapshot({
-            elapsedSeconds: 0,
+            elapsedSeconds: this.sessionElapsedSeconds,
             pitchHz: null,
             intensityDbSpl: 0,
             formantsHz: [null, null, null, null, null],
@@ -2544,7 +2563,13 @@ class SpectroEngine {
         this.selection = null;
         this.playbackRange = null;
         this.ui.updateSelection(null);
-        this.spectrogramBuffer.clear();
+        const config = modeConfiguration(this.mode, this.sampleRate, this.customWindowLengthMs);
+        this.spectrogramBuffer = new Circular2DBuffer(
+            Float32Array,
+            config.historyCapacity,
+            SPECTROGRAM_HEIGHT,
+            1
+        );
         if (!this.isRecordingMicrophone) {
             this.waveformRenderer.clear();
         }
@@ -2737,7 +2762,7 @@ class SpectroEngine {
         const selectionTheme = getPlotSelectionTheme(this.spectrogramThemeName);
         outputContext.clearRect(0, 0, width, height);
         const visible = this.visibleHistoryRange();
-        if (visible.end <= visible.start) {
+        if (visible.end <= visible.start && !this.activeMedia()) {
             return;
         }
 
@@ -3032,7 +3057,7 @@ if (appContainer === null) {
 let engine: SpectroEngine | null = null;
 const ui = initialiseControlsUi(appContainer, {
     onStartMicrophone: () => engine?.startMicrophone(),
-    onStartFile: (buffer, name) => engine?.startFile(buffer, name),
+    onStartFile: (file) => engine?.startFile(file),
     onStop: () => engine?.stop(),
     onClear: () => engine?.clear(),
     onExport: () => engine?.exportImage(),

@@ -298,7 +298,10 @@ export async function offThreadGenerateEntireSpectrogram(
             ? 0
             : Math.floor((samplesLength - windowSize) / windowStepSize) + 1;
     const taskCount = Math.min(WORKER_LIMIT, Math.max(1, Math.ceil(windowCount / 1500)));
-    const tasks: Promise<SpectrogramResult>[] = [];
+    // Write each finished chunk directly to its destination. Retaining all
+    // worker buffers until the last one finishes doubles peak memory.
+    const tasks: Promise<Required<SpectrogramOptions>>[] = [];
+    let output: Float32Array | undefined;
     let completedTasks = 0;
     for (let taskIndex = 0; taskIndex < taskCount; taskIndex += 1) {
         const firstWindow = Math.floor((taskIndex * windowCount) / taskCount);
@@ -322,28 +325,23 @@ export async function offThreadGenerateEntireSpectrogram(
                     }
                 )
             ).then((result) => {
+                const bins = result.options.scaleSize;
+                if (!output) output = new Float32Array(windowCount * bins);
+                output.set(result.spectrogram, firstWindow * bins);
                 completedTasks += 1;
                 onProgress?.(completedTasks, taskCount);
-                return result;
+                return result.options;
             })
         );
     }
-    const parts = await Promise.all(tasks);
-    const scaleSize = parts[0]?.options.scaleSize || options.scaleSize || windowSize / 2;
-    const spectrogram = new Float32Array(windowCount * scaleSize);
-    let outputOffset = 0;
-    for (const part of parts) {
-        spectrogram.set(part.spectrogram, outputOffset);
-        outputOffset += part.spectrogram.length;
-    }
-    const resolvedOptions = parts[0]?.options;
-    if (resolvedOptions === undefined) {
+    const [resolvedOptions] = await Promise.all(tasks);
+    if (resolvedOptions === undefined || output === undefined) {
         throw new Error('Audio is too short for the selected spectrogram window');
     }
     return {
         windowCount,
         options: resolvedOptions,
-        spectrogram,
+        spectrogram: output,
         input: samples,
     };
 }

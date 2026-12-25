@@ -1466,6 +1466,28 @@ button.media-row {
     height: 100%;
 }
 
+.long-recording-hint {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 6px;
+    padding: 8px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #d7e4f9;
+    background: rgba(8, 17, 32, 0.74);
+    pointer-events: none;
+}
+
+.long-recording-hint strong {
+    font-size: 15px;
+    color: #fff;
+}
+
 #waveformCanvas {
     background: #040712;
 }

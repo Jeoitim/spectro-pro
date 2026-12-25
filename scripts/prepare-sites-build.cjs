@@ -39,3 +39,11 @@ for (const workerFile of workerFiles) {
 for (const wasmFile of wasmFiles) {
     copyToClient(wasmFile);
 }
+
+// Distribute the embedded Apple Lossless decoder's license and notices.
+const alac = path.dirname(require.resolve('@mgz-dev/alac'));
+for (const notice of ['LICENSE', 'NOTICE']) {
+    const name = 'alac-' + notice + '.txt';
+    copyFileSync(path.join(alac, '..', notice), path.join(distDirectory, name));
+    copyToClient(name);
+}

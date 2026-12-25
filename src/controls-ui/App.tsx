@@ -192,6 +192,7 @@ export interface TransportSnapshot {
     durationSeconds: number;
     viewStartSeconds: number;
     viewEndSeconds: number;
+    deferredLimit: number | null;
     isPlaying: boolean;
 }
 
@@ -246,7 +247,7 @@ interface MediaDragState {
 
 export interface AppCallbacks {
     onStartMicrophone: () => void;
-    onStartFile: (buffer: ArrayBuffer, name: string) => void | Promise<void>;
+    onStartFile: (file: File) => void | Promise<void>;
     onStop: () => void;
     onClear: () => void;
     onExport: () => void;
@@ -728,6 +729,7 @@ export default function App({
         durationSeconds: 0,
         viewStartSeconds: 0,
         viewEndSeconds: 0,
+        deferredLimit: null,
         isPlaying: false,
     });
     const [selection, setSelection] = useState<SelectionSnapshot | null>(null);
@@ -1155,10 +1157,7 @@ export default function App({
                 }
                 setAnalysisTasks(tasks);
                 setAnalysisTasksVisible(tasks.length > 0);
-                if (
-                    tasks.length > 0 &&
-                    tasks.every((task) => task.status === 'complete' || task.status === 'error')
-                ) {
+                if (tasks.length > 0 && tasks.every((task) => task.status === 'complete')) {
                     analysisHideTimerRef.current = window.setTimeout(() => {
                         setAnalysisTasksVisible(false);
                         analysisClearTimerRef.current = window.setTimeout(
@@ -1707,23 +1706,16 @@ export default function App({
             setPlayState('loading-file');
             setSourceName(files.length === 1 ? files[0].name : `${files.length} 个文件`);
             setStatusMessage('正在建立分析缓存…');
+            event.target.value = '';
             for (const file of files) {
-                const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.addEventListener('load', () => {
-                        if (reader.result instanceof ArrayBuffer) {
-                            resolve(reader.result);
-                        } else {
-                            reject(new Error('无法读取音频文件'));
-                        }
-                    });
-                    reader.addEventListener('error', () => reject(reader.error));
-                    reader.readAsArrayBuffer(file);
-                });
-                await onStartFile(buffer, file.name);
-            }
-            if (fileRef.current) {
-                fileRef.current.value = '';
+                try {
+                    await onStartFile(file);
+                } catch (error) {
+                    console.warn('Audio analysis failed', error);
+                    setPlayState('stopped');
+                    setSourceName(file.name);
+                    setStatusMessage('无法分析此音频');
+                }
             }
         },
         [onStartFile]
@@ -2471,6 +2463,23 @@ export default function App({
         waveformVisible,
     ]);
 
+    const lengthHint = transport.deferredLimit !== null && (
+        <div className="long-recording-hint" role="status">
+            <strong>{tr('当前录音过长，已暂停语谱分析')}</strong>
+            <span>
+                {tr('请拖选不超过 {n} 秒的片段，点击「扩选」开始分析。').replace(
+                    '{n}',
+                    String(transport.deferredLimit)
+                )}
+            </span>
+            {selection && (
+                <span>
+                    {tr('已选时长')} {selection.durationSeconds.toFixed(2)} s
+                </span>
+            )}
+        </div>
+    );
+
     const analysisTasksComplete =
         analysisTasks.length > 0 &&
         analysisTasks.every((task) => task.status === 'complete' || task.status === 'error');
@@ -2524,7 +2533,7 @@ export default function App({
                     <input
                         ref={fileRef}
                         type="file"
-                        accept="audio/*"
+                        accept="audio/*,.m4a,.wav,.mp3,.flac,.ogg,.opus,.webm,.aac,.mp4"
                         multiple
                         onChange={loadFile}
                         hidden
@@ -2908,7 +2917,10 @@ export default function App({
                             <span className="zoom-readout">{zoom.toFixed(1)}×</span>
                             <button
                                 onClick={() => {
-                                    const nextZoom = Math.min(64, zoom + 0.5);
+                                    // Allow sub-second views even for multi-minute recordings.
+                                    const maximum = Math.max(64, transport.durationSeconds / 0.01);
+                                    if (zoom >= maximum) return;
+                                    const nextZoom = Math.min(maximum, zoom + 0.5);
                                     setZoom(nextZoom);
                                     onDisplayChange({ zoom: nextZoom });
                                 }}
@@ -3144,6 +3156,7 @@ export default function App({
                                     style={{ display: waveformVisible ? undefined : 'none' }}
                                 >
                                     <canvas id="waveformCanvas" />
+                                    {!spectrogramVisible && lengthHint}
                                     <canvas
                                         id="waveformInteraction"
                                         data-plot="waveform"
@@ -3186,6 +3199,7 @@ export default function App({
                                     style={{ display: spectrogramVisible ? undefined : 'none' }}
                                 >
                                     <canvas id="spectrogramCanvas" />
+                                    {spectrogramVisible && lengthHint}
                                     <canvas
                                         id="analysisOverlay"
                                         data-plot="spectrogram"

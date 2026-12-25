@@ -33,6 +33,16 @@ _Waveform, spectrogram, F0, formants, and intensity tracks for the same speech s
 -   PNG export of the current spectrogram view
 -   Fully local processing: audio never leaves the browser
 
+## Importing and expanding a selection
+
+For a long recording, drag across the waveform or spectrogram and click **Expand**. The plot shows the current time limit and selection duration. Repeat for a smaller region if needed. **Back** restores the previous view and **All** shows the whole waveform.
+
+At 48 kHz with a WebGL maximum texture size of at least 8192, the limits are 61 seconds in broadband mode and 180 seconds in narrowband mode. Hardware and custom windows can change the limit. Analysis keeps the original hop size and covers the visible region plus context at its edges. The decoded mono waveform still needs to fit in memory.
+
+-   Integer PCM WAV at 16, 24 and 32 bits is read in blocks at the original sample rate (8–96 kHz), including extensible WAV with 24 valid bits in a 32-bit container.
+-   M4A uses the browser first. AAC depends on browser support. The bundled [ALAC decoder](https://www.npmjs.com/package/@mgz-dev/alac) handles 16- and 24-bit mono and stereo Apple Lossless (8–96 kHz) when native decoding fails.
+-   MP3, floating-point WAV, FLAC and other formats use the browser decoder, which may resample to the audio context rate. All decoding runs locally.
+
 ## Broadband and narrowband modes
 
 The mode parameters follow the Praat documentation:
