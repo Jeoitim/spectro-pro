@@ -2443,6 +2443,8 @@ export default function App({
         },
         [maximumTimeOffset, onNavigate, timeOffset, zoom]
     );
+    const showLiveMeter =
+        sourceProfileMode === 'live' && playState === 'playing' && waveformShowLevels;
     const plotGridRows =
         waveformVisible && spectrogramVisible
             ? `${waveformShare}fr 8px ${1 - waveformShare}fr`
@@ -3110,10 +3112,11 @@ export default function App({
                         </div>
                     </div>
 
-                    {sourceProfileMode === 'live' &&
-                        playState === 'playing' &&
-                        waveformShowLevels && <LiveMeter read={onReadLevels} />}
-                    <div ref={axisViewRef} className="praat-view">
+                    <div
+                        ref={axisViewRef}
+                        className={showLiveMeter ? 'praat-view with-meter' : 'praat-view'}
+                    >
+                        {showLiveMeter && <LiveMeter read={onReadLevels} />}
                         <div className="axis-stack">
                             <div className="axis-plots" style={{ gridTemplateRows: plotGridRows }}>
                                 {waveformVisible && (

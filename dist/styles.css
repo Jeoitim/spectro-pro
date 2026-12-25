@@ -1571,19 +1571,28 @@ button.media-row {
     background: #040712;
 }
 
+/* Draw one continuous backdrop behind the meter and the plot axes. */
+.praat-view.with-meter {
+    grid-template-rows: auto minmax(130px, 1fr);
+    min-height: min-content;
+}
+
 .live-meter {
     display: grid;
-    flex: none;
+    grid-column: 1 / -1;
+    min-width: 0;
+    appearance: none;
+    -webkit-appearance: none;
     grid-template-areas: "title gauge peak" "rms gauge status";
     grid-template-columns: 140px minmax(0, 1fr) 170px;
     align-items: center;
     gap: 2px 14px;
-    margin: 7px 12px 0;
-    padding: 7px 13px;
-    border-radius: 12px;
-    border: 1px solid var(--line);
-    background: var(--frost);
-    box-shadow: var(--glint);
+    margin: 0;
+    padding: 12px 20px 0;
+    border-radius: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
     color: var(--muted);
     font: inherit;
     font-size: 12px;
@@ -1596,12 +1605,9 @@ button.media-row {
     cursor: pointer;
 }
 
-.live-meter + .praat-view {
-    min-height: 130px;
-}
-
 .live-meter:focus-visible {
     outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .meter-title {
@@ -1720,8 +1726,7 @@ html.light-ui .live-meter.clip .meter-status { color: #bc1538; }
         grid-template-areas: "title status" "rms peak" "gauge gauge";
         grid-template-columns: 1fr auto;
         gap: 2px 4px;
-        margin: 6px 7px 0;
-        padding: 6px 10px;
+        padding: 10px 14px 2px;
     }
     .meter-gauge { margin-top: 5px; }
 }
