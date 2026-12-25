@@ -73,7 +73,7 @@ function ClipboardActionIcon({ type }: { type: 'copy' | 'cut' | 'paste' }) {
 }
 
 import { AnalysisOptions, PitchAlgorithm, RealtimeAnalysisPrecision } from '../analysis';
-import { GRADIENTS } from '../color-util';
+import { GLASS_AURORA_GRADIENT, GRADIENTS } from '../color-util';
 import { getActiveLocale, Locale, setActiveLocale, translate } from '../i18n';
 import { frequencyToScale } from '../math-util';
 import { Scale, SpectrogramWindowFunction } from '../spectrogram';
@@ -1567,17 +1567,34 @@ export default function App({
         onSeekMedia,
     ]);
 
+    const plotGradients = React.useMemo(
+        () =>
+            glassEffect
+                ? GRADIENTS.map((item) =>
+                      item.name === 'Aurora' ? { ...item, gradient: GLASS_AURORA_GRADIENT } : item
+                  )
+                : GRADIENTS,
+        [glassEffect]
+    );
+    const selectedGradient = plotGradients.find((item) => item.name === gradientName);
     useEffect(() => {
-        const gradient = GRADIENTS.find((item) => item.name === gradientName);
         onDisplayChange({
             sensitivity: 10 ** (2 + sensitivity * 2),
             contrast: 10 ** (0.5 + contrast * 3) - 1,
             minFrequencyHz: minFrequency,
             maxFrequencyHz: maxFrequency,
             scale,
-            gradient: gradient?.gradient,
+            gradient: selectedGradient?.gradient,
         });
-    }, [sensitivity, contrast, minFrequency, maxFrequency, scale, gradientName, onDisplayChange]);
+    }, [
+        sensitivity,
+        contrast,
+        minFrequency,
+        maxFrequency,
+        scale,
+        selectedGradient,
+        onDisplayChange,
+    ]);
 
     useEffect(() => {
         if (zoomInitializedRef.current) {
@@ -1675,6 +1692,7 @@ export default function App({
             normalizeRecordingPeak: sourceProfileMode === 'file' && waveformNormalizeRecordingPeak,
             autoFitView: waveformAutoFitView,
             showLevels: waveformShowLevels,
+            glassEffect,
         });
     }, [
         waveformGainDb,
@@ -1688,6 +1706,7 @@ export default function App({
         waveformNormalizeRecordingPeak,
         waveformAutoFitView,
         waveformShowLevels,
+        glassEffect,
         onWaveformDisplayChange,
     ]);
 
@@ -2175,7 +2194,6 @@ export default function App({
         }
     }, []);
 
-    const selectedGradient = GRADIENTS.find((item) => item.name === gradientName);
     const activeWindowLengthMs =
         mode === 'broadband' ? 5 : mode === 'narrowband' ? 30 : customWindowLengthMs;
     const selectedFormantIndex =
@@ -3214,6 +3232,7 @@ export default function App({
                                 <div
                                     className="waveform-stage"
                                     id="waveformStage"
+                                    data-theme={waveformThemeName.toLowerCase()}
                                     style={{ display: waveformVisible ? undefined : 'none' }}
                                 >
                                     <canvas id="waveformCanvas" />
@@ -3899,7 +3918,7 @@ export default function App({
                             <div className="palette-setting">
                                 <span>{tr('语谱主题')}</span>
                                 <div>
-                                    {GRADIENTS.map((item) => (
+                                    {plotGradients.map((item) => (
                                         <button
                                             key={item.name}
                                             aria-label={item.name}

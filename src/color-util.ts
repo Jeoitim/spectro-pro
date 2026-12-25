@@ -54,6 +54,14 @@ export const AURORA_GRADIENT: Gradient = [
     { stop: 1, color: [255, 255, 243] },
 ];
 
+// A uniform navy floor blends into the glass surround without varying the
+// colour of the same signal across time or frequency.
+export const GLASS_AURORA_GRADIENT: Gradient = [
+    { stop: 0, color: [9, 16, 34] },
+    { stop: 0.22, color: [22, 27, 73] },
+    ...AURORA_GRADIENT.slice(2),
+];
+
 export const EMBER_GRADIENT: Gradient = [
     { stop: 0, color: [8, 8, 13] },
     { stop: 0.28, color: [47, 18, 49] },

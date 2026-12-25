@@ -3753,7 +3753,7 @@ html.light-ui .settings-backdrop {
     background: rgba(81, 94, 116, 0.22);
 }
 
-/* Share the same glass surface across both themes. Keep the plots opaque. */
+/* Extend the toolbar palette through the axes without tinting measured spectra. */
 html.glass-effects .app-shell {
     background: radial-gradient(ellipse at 16% 0, #287bad5c, transparent 45%),
         radial-gradient(ellipse at 88% 4%, #7355de52, transparent 50%), var(--bg);
@@ -3761,6 +3761,61 @@ html.glass-effects .app-shell {
 
 html.glass-effects .visualizer-card {
     background: transparent;
+}
+
+html.glass-effects .praat-view {
+    background: linear-gradient(155deg, #101f36a8, #10152ed9 52%, #091323e8),
+        radial-gradient(ellipse at 100% 95%, #17577577, transparent 56%);
+}
+
+html.light-ui.glass-effects .praat-view {
+    background: linear-gradient(155deg, #edf6ffb8, #eeeffcd9 52%, #e8f4fbe8);
+}
+
+html.glass-effects :is(.waveform-stage, .spectrogram-stage) {
+    isolation: isolate;
+    border-radius: 10px;
+    border-color: var(--line-strong);
+    box-shadow: 0 3px 12px #06153114;
+}
+
+html.glass-effects :is(.waveform-stage, .spectrogram-stage)[data-theme='aurora'] {
+    background: linear-gradient(120deg, #0c1d32, #090f22 52%, #13132e);
+}
+
+html.glass-effects :is(.waveform-stage, .spectrogram-stage)[data-theme='praat'] {
+    background: linear-gradient(125deg, #f7fbff, #ffffff 52%, #f6f5ff);
+}
+
+html.glass-effects :is([data-theme='aurora'], [data-theme='praat']) #waveformCanvas {
+    background: transparent;
+}
+
+html.glass-effects :is([data-theme='aurora'], [data-theme='praat']) #spectrogramCanvas:not(.has-frames) {
+    opacity: 0;
+}
+
+html.glass-effects :is(.axis, .waveform-axis) {
+    border-color: transparent;
+}
+
+html.glass-effects :is(.plot-divider, .axis-divider-space) {
+    background: transparent;
+}
+
+html.glass-effects .plot-divider span {
+    width: 48px;
+    height: 3px;
+    background: var(--line-strong);
+    box-shadow: var(--glint);
+}
+
+html.glass-effects .plot-divider:hover span {
+    background: var(--accent);
+}
+
+html.glass-effects:not(.light-ui) .waveform-axis {
+    color: #99b9d2;
 }
 
 html.glass-effects :is(.topbar, .visualizer-toolbar, .media-panel, .metrics-panel,

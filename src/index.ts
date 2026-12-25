@@ -1301,8 +1301,7 @@ class SpectroEngine {
         }
         let y = 0;
         if (waveformHeight > 0 && waveformCanvas instanceof HTMLCanvasElement) {
-            ctx.drawImage(waveformCanvas, 0, y, width, waveformHeight);
-            this.waveformRenderer.drawExportLevels(ctx);
+            this.waveformRenderer.drawExportWaveform(ctx);
             y += waveformHeight;
         }
         if (dividerHeight > 0) {

@@ -501,6 +501,11 @@ export class SpectrogramGPURenderer {
             );
         }
 
+        // Only expose the decorative backdrop before a spectrum is available.
+        // All recorded frames, including silence, retain the exact palette.
+        if (previousLength === 0 || circular2dQueue.length === 0) {
+            this.canvas.classList.toggle('has-frames', circular2dQueue.length > 0);
+        }
         this.lastSpectrogramLength = circular2dQueue.length;
         this.lastSpectrogramStart = circular2dQueue.start;
         this.spectrogramOffset = circular2dQueue.start / circular2dQueue.width;

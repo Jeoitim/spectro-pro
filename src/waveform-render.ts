@@ -113,6 +113,7 @@ export interface WaveformDisplayOptions {
     normalizeRecordingPeak: boolean;
     autoFitView: boolean;
     showLevels: boolean;
+    glassEffect: boolean;
 }
 
 export interface WaveformSelection {
@@ -326,6 +327,7 @@ export class WaveformRenderer {
         normalizeRecordingPeak: false,
         autoFitView: false,
         showLevels: true,
+        glassEffect: false,
     };
 
     constructor(canvas: HTMLCanvasElement, private readonly levels: HTMLElement) {
@@ -463,8 +465,11 @@ export class WaveformRenderer {
 
         ctx.clearRect(0, 0, width, height);
         const theme = WAVEFORM_THEME_COLORS[this.themeName];
-        ctx.fillStyle = theme.background;
-        ctx.fillRect(0, 0, width, height);
+        // The default glass themes use a CSS backdrop beneath the transparent trace.
+        if (!this.displayOptions.glassEffect || !['Aurora', 'Praat'].includes(this.themeName)) {
+            ctx.fillStyle = theme.background;
+            ctx.fillRect(0, 0, width, height);
+        }
 
         if (this.displayOptions.showZeroLine) {
             ctx.strokeStyle = theme.zeroLine;
@@ -669,8 +674,16 @@ export class WaveformRenderer {
         return [`Peak  ${formatLevel(peak)}`, `RMS  ${formatLevel(rms)}`];
     }
 
+    // Keep exports opaque and independent of screen decorations.
+    drawExportWaveform(ctx: CanvasRenderingContext2D) {
+        ctx.fillStyle = WAVEFORM_THEME_COLORS[this.themeName].background;
+        ctx.fillRect(0, 0, ctx.canvas.width, this.canvas.height);
+        ctx.drawImage(this.canvas, 0, 0, ctx.canvas.width, this.canvas.height);
+        this.drawExportLevels(ctx);
+    }
+
     // The on-screen labels are HTML. Composite the readings onto exported PNGs.
-    drawExportLevels(ctx: CanvasRenderingContext2D) {
+    private drawExportLevels(ctx: CanvasRenderingContext2D) {
         if (!this.displayOptions.showLevels) return;
         const live = this.readLiveLevels();
         const lines = live
