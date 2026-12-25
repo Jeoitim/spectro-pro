@@ -30,6 +30,7 @@ import ViewArrayIcon from '@material-ui/icons/ViewArray';
 import ZoomOutMapIcon from '@material-ui/icons/ZoomOutMap';
 import AboutDialog, { BrandMark } from './AboutDialog';
 import ScrollArea from './ScrollArea';
+import SpectrumPanel, { SpectrumReader, spectrumDefaults } from './SpectrumPanel';
 
 function ExpandSelectionIcon() {
     return (
@@ -248,6 +249,7 @@ interface MediaDragState {
 }
 
 export interface AppCallbacks {
+    onReadSpectrum: SpectrumReader;
     onStartMicrophone: () => void;
     onStartFile: (file: File) => void | Promise<void>;
     onStop: () => void;
@@ -492,6 +494,7 @@ export interface EditAvailability {
 
 export default function App({
     registerController,
+    onReadSpectrum,
     onStartMicrophone,
     onStartFile,
     onStop,
@@ -736,6 +739,9 @@ export default function App({
         deferredLimit: null,
         isPlaying: false,
     });
+    const [spectrumOpen, setSpectrumOpen] = useState(false);
+    const [spectrumSettings, setSpectrumSettings] = useState(spectrumDefaults);
+    const spectrumVisible = metricsOpen && !metricsCollapsed && spectrumOpen;
     const [selection, setSelection] = useState<SelectionSnapshot | null>(null);
     const [editAvailability, setEditAvailability] = useState<EditAvailability>({
         canCopy: false,
@@ -768,6 +774,27 @@ export default function App({
     const inspectionFrameRef = useRef<number | null>(null);
     const playlistRef = useRef<HTMLElement | null>(null);
     const metricsRef = useRef<HTMLElement | null>(null);
+    // Expanding a panel previously dragged against an edge must keep its controls reachable.
+    useLayoutEffect(() => {
+        const panel = metricsRef.current;
+        if (!panel || !spectrumVisible) return;
+        const observer = new ResizeObserver(() => {
+            setMetricsPosition((position) => {
+                if (!position) return null;
+                const left = Math.max(
+                    8,
+                    Math.min(position.left, window.innerWidth - panel.offsetWidth - 8)
+                );
+                const top = Math.max(
+                    8,
+                    Math.min(position.top, window.innerHeight - panel.offsetHeight - 8)
+                );
+                return left === position.left && top === position.top ? position : { left, top };
+            });
+        });
+        observer.observe(panel);
+        return () => observer.disconnect();
+    }, [spectrumVisible]);
     const languageRef = useRef<HTMLDivElement | null>(null);
     const editActionsRef = useRef<HTMLDivElement | null>(null);
     const draggedPanelRef = useRef<'playlist' | 'metrics' | null>(null);
@@ -1475,7 +1502,8 @@ export default function App({
                 event.metaKey ||
                 (target instanceof HTMLElement &&
                     (target.isContentEditable ||
-                        target.closest('input, select, textarea, .brand') !== null))
+                        target.closest('input, select, textarea, .brand') !== null ||
+                        (event.code === 'Space' && target.closest('.spectrum-panel') !== null)))
             ) {
                 return;
             }
@@ -2323,6 +2351,40 @@ export default function App({
         playheadRatio !== null && playheadRatio >= 0 && playheadRatio <= 1
             ? { left: `${playheadRatio * 100}%` }
             : undefined;
+    const beginScrub = () => {
+        if (transport.isPlaying) onPauseMediaPlayback();
+        onSelectRange(-1, -1);
+    };
+    const playhead = playheadStyle && (
+        <>
+            <div className="inverted-playhead" style={playheadStyle} aria-hidden="true" />
+            {spectrumVisible && (
+                <div
+                    className="spectrum-playhead"
+                    style={playheadStyle}
+                    aria-hidden="true"
+                    title={tr('拖动时刻线')}
+                    onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        beginScrub();
+                    }}
+                    onPointerMove={(event) => {
+                        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                        const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
+                        const ratio = Math.max(
+                            0,
+                            Math.min(1, (event.clientX - bounds.left) / bounds.width)
+                        );
+                        onSeekMedia(
+                            transport.viewStartSeconds +
+                                ratio * (transport.viewEndSeconds - transport.viewStartSeconds)
+                        );
+                    }}
+                />
+            )}
+        </>
+    );
     useLayoutEffect(() => {
         const tooltip = cursorTooltipRef.current;
         if (!cursorTooltipVisible || cursor === null || tooltip === null) {
@@ -3191,13 +3253,7 @@ export default function App({
                                             onNavigate(event.deltaY > 0 ? 0.05 : -0.05);
                                         }}
                                     />
-                                    {playheadStyle && (
-                                        <div
-                                            className="inverted-playhead"
-                                            style={playheadStyle}
-                                            aria-hidden="true"
-                                        />
-                                    )}
+                                    {playhead}
                                 </div>
                                 {waveformVisible && spectrogramVisible && (
                                     <div
@@ -3234,13 +3290,7 @@ export default function App({
                                             onNavigate(event.deltaY > 0 ? 0.05 : -0.05);
                                         }}
                                     />
-                                    {playheadStyle && (
-                                        <div
-                                            className="inverted-playhead"
-                                            style={playheadStyle}
-                                            aria-hidden="true"
-                                        />
-                                    )}
+                                    {playhead}
                                     <div className="plot-grid" aria-hidden="true">
                                         <i />
                                         <i />
@@ -3460,7 +3510,9 @@ export default function App({
                 {metricsOpen && (
                     <section
                         ref={metricsRef}
-                        className={`metrics-panel ${metricsCollapsed ? 'bubble' : ''}`}
+                        className={`metrics-panel ${metricsCollapsed ? 'bubble' : ''} ${
+                            spectrumVisible ? 'spectrum-expanded' : ''
+                        }`}
                         style={
                             metricsPosition
                                 ? {
@@ -3577,6 +3629,12 @@ export default function App({
                                 </article>
                             </div>
 
+                            {spectrumVisible && (
+                                <div className="track-caption">
+                                    {tr('共振峰轨迹')} · {formantWindowMs} ms · LPC{' '}
+                                    {maximumFormants * 2}
+                                </div>
+                            )}
                             <div className="formant-metrics">
                                 {snapshot.formantsHz.map((value, index) => (
                                     <article
@@ -3608,6 +3666,30 @@ export default function App({
                                     </article>
                                 ))}
                             </div>
+
+                            <SpectrumPanel
+                                locale={locale}
+                                live={transport.activeId === null}
+                                expanded={spectrumVisible}
+                                toggle={() => setSpectrumOpen(!spectrumOpen)}
+                                read={onReadSpectrum}
+                                sourceKey={
+                                    transport.activeId
+                                        ? transport.activeId + ':' + transport.durationSeconds
+                                        : playState
+                                }
+                                time={
+                                    transport.activeId
+                                        ? transport.currentSeconds
+                                        : snapshot.elapsedSeconds
+                                }
+                                viewStart={transport.viewStartSeconds}
+                                viewEnd={transport.viewEndSeconds}
+                                beginScrub={beginScrub}
+                                seek={onSeekMedia}
+                                settings={spectrumSettings}
+                                change={setSpectrumSettings}
+                            />
 
                             <div className="statistics">
                                 <div className="section-label">{tr('当前会话统计')}</div>

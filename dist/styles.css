@@ -2306,7 +2306,7 @@ button.media-row {
 }
 
 .playhead-time {
-    color: #ffffff;
+    color: var(--text);
     font-size: 10px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -3973,5 +3973,378 @@ html.glass-effects .about-dialog::backdrop {
 
     .scroll-rail > div {
         background: CanvasText;
+    }
+}
+
+/* Single-frame spectrum in the acoustic overview. */
+.metrics-panel.spectrum-expanded {
+    width: min(432px, calc(100vw - 24px));
+    max-width: min(520px, calc(100vw - 24px));
+    min-width: min(342px, calc(100vw - 24px));
+}
+
+.spectrum-expanded .formant-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+}
+
+.spectrum-expanded .formant-metrics article {
+    padding: 8px;
+}
+
+.spectrum-expanded .formant-metrics em {
+    display: block;
+    margin: 2px 0 0;
+}
+
+.spectrum-panel {
+    --fft: #40c7ff;
+    --lpc: #ffb44c;
+    --peaks: #ff668e;
+    margin-top: 16px;
+    border-block: 1px solid var(--line);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+html.light-ui .spectrum-panel {
+    --fft: #0079b3;
+    --lpc: #b15b00;
+    --peaks: #c21c57;
+}
+
+.spectrum-panel + .statistics {
+    margin-top: 0;
+    border-top: 0;
+}
+
+.spectrum-panel button {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.spectrum-panel :is(button, svg, summary):focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: -2px;
+}
+
+.spectrum-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-height: 46px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.spectrum-heading strong {
+    margin-right: auto;
+    color: var(--text);
+    font-size: 14px;
+    text-align: left;
+}
+
+.spectrum-heading svg {
+    width: 19px;
+    height: 19px;
+}
+
+.spectrum-heading[aria-expanded=true] strong {
+    font-size: 16px;
+}
+
+.spectrum-heading[aria-expanded=true] svg {
+    transform: rotate(180deg);
+}
+
+.spectrum-panel .fft {
+    --series: var(--fft);
+}
+
+.spectrum-panel .lpc {
+    --series: var(--lpc);
+}
+
+.spectrum-panel .peaks {
+    --series: var(--peaks);
+}
+
+.spectrum-layers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin: 0 0 8px;
+}
+
+.spectrum-layers button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    color: var(--text);
+    font-size: 11px;
+}
+
+.spectrum-layers i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--series);
+    border: 1px solid var(--series);
+}
+
+.spectrum-layers button[aria-pressed=false] {
+    color: var(--muted);
+}
+
+.spectrum-layers button[aria-pressed=false] i {
+    background: transparent;
+}
+
+.spectrum-plot {
+    display: block;
+    width: 100%;
+    fill: var(--muted);
+    font-size: 12px;
+    touch-action: pan-y;
+    cursor: crosshair;
+}
+
+.spectrum-plot line {
+    stroke: var(--line-strong);
+}
+
+.spectrum-plot polyline {
+    fill: none;
+    stroke: var(--series);
+    stroke-linejoin: round;
+    stroke-width: 1.1;
+}
+
+.spectrum-plot .lpc {
+    stroke-width: 2.25;
+}
+
+.spectrum-plot .peaks {
+    fill: var(--peaks);
+    font-weight: 750;
+}
+
+.spectrum-plot .peaks text {
+    stroke: var(--panel);
+    stroke-width: 2.5px;
+    paint-order: stroke;
+}
+
+.spectrum-plot .peaks line {
+    stroke: var(--peaks);
+    stroke-dasharray: 3 4;
+    opacity: 0.68;
+}
+
+.spectrum-plot .spectrum-cursor {
+    pointer-events: none;
+    stroke: var(--text);
+    opacity: 0.7;
+}
+
+.spectrum-empty {
+    display: grid;
+    min-height: 220px;
+    place-items: center;
+    background: var(--tint);
+    color: var(--muted);
+    border-radius: 12px;
+}
+
+.spectrum-readout,
+.spectrum-range,
+.spectrum-method {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 9px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.spectrum-readout {
+    justify-content: center;
+    flex-wrap: wrap;
+    min-height: 36px;
+    margin: 2px 0;
+}
+
+.spectrum-readout span {
+    color: var(--series, var(--muted));
+}
+
+.spectrum-readout strong {
+    color: var(--text);
+}
+
+.spectrum-range button,
+.spectrum-settings button,
+.spectrum-values button {
+    border: 1px solid var(--line);
+    background: var(--tint);
+    border-radius: 9px;
+    min-height: 32px;
+    padding: 0 10px;
+}
+
+.spectrum-range button:nth-child(2) {
+    flex: 1;
+}
+
+.spectrum-range button:not(:nth-child(2)) {
+    color: var(--text);
+    font-size: 17px;
+    width: 38px;
+}
+
+.spectrum-range button:disabled {
+    opacity: 0.38;
+    cursor: default;
+}
+
+.spectrum-panel > input {
+    width: 100%;
+    margin: 10px 0 0;
+    accent-color: var(--fft);
+}
+
+.spectrum-values {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+    gap: 5px;
+    margin-top: 12px;
+}
+
+.spectrum-values button {
+    display: grid;
+    gap: 3px;
+    padding: 8px 5px;
+    text-align: left;
+}
+
+.spectrum-values button:is(:hover, [aria-pressed=true]) {
+    border-color: var(--peaks);
+}
+
+.spectrum-values b {
+    color: var(--peaks);
+    font-size: 10px;
+}
+
+.spectrum-values strong {
+    font-size: 15px;
+}
+
+.spectrum-values small,
+.spectrum-settings summary span {
+    color: var(--muted);
+}
+
+.spectrum-method {
+    margin-top: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+}
+
+.spectrum-settings summary {
+    padding: 12px 0;
+    cursor: pointer;
+}
+
+.spectrum-settings summary span {
+    float: right;
+}
+
+.spectrum-settings .setting {
+    margin: 4px 2px 12px;
+    gap: 4px;
+}
+
+.spectrum-settings button {
+    font-size: 11px;
+}
+
+.spectrum-panel p {
+    margin: 4px 0 15px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.7;
+}
+
+@media (max-width: 480px) {
+    .metrics-panel.spectrum-expanded {
+        padding: 14px;
+    }
+
+    .spectrum-layers {
+        gap: 2px 8px;
+    }
+
+    .spectrum-expanded .formant-metrics {
+        grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+    }
+
+    .spectrum-expanded .formant-metrics article {
+        padding-inline: 5px;
+    }
+}
+
+.spectrum-playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    transform: translateX(-50%);
+    z-index: 5;
+    width: 14px;
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+.spectrum-playhead::before {
+    content: '';
+    display: block;
+    height: 15px;
+    background: var(--blue);
+    clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+
+.track-caption {
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 12px;
+}
+
+.spectrum-time {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.spectrum-time span {
+    min-width: 52px;
+}
+
+.spectrum-time input {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--blue);
+}
+
+@media (max-width: 760px) {
+    .app-shell:has(.metrics-panel.spectrum-expanded) .analysis-task-toast {
+        z-index: 40;
     }
 }

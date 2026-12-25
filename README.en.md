@@ -33,6 +33,15 @@ _Waveform, spectrogram, F0, formants, and intensity tracks for the same speech s
 -   PNG export of the current spectrogram view
 -   Fully local processing: audio never leaves the browser
 
+## Spectrum and formants
+
+In **Acoustic overview**, expand **Spectrum & formants** below the formant cards. Drag the blue playhead handle on the plots or the time slider in the panel to inspect a file. Dragging pauses playback and clears the selection. Microphone input uses the latest complete analysis window.
+
+- Toggle the FFT, LPC envelope and formant markers in the legend. Hover or tap to read frequency and relative level. Select a peak card to inspect its bandwidth.
+- Zoom with the plus and minus buttons, pan with the slider, and click the frequency range to reset. The upper limit is capped at half the sample rate.
+- The panel defaults to a 30 ms effective Gaussian window, order 10 Burg LPC, a 5500 Hz ceiling and pre-emphasis from 50 Hz. Changes only recompute the current frame. The original track cards use the global settings and cached frames, so readings can differ slightly.
+- Both curves use the same resampled, pre-emphasized and windowed samples. The envelope and markers share one Burg fit, with gain estimated from the prediction residual. The highest level across both full-band curves is 0 dB. Use the plot to compare spectral shape. Absolute loudness across frames requires a separate level measurement.
+
 ## Recording quality check
 
 Click the **Spectro Pro** logo in the upper left and choose **Recording quality check**. Stop playback or recording, click **Start check**, and allow microphone access. After a three-second countdown, stay quiet for 10 seconds, hold /a/ for 5 seconds, increase your volume for 6 seconds, hold /s/ for 4 seconds, then alternate speech and pauses for 8 seconds. Audio stays in memory on your device. Cancelling or leaving the check releases the microphone.

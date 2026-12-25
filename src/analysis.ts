@@ -629,7 +629,8 @@ function prepareFormantSignal(
 function estimatePreparedFormants(
     prepared: PreparedFormantSignal,
     centreTimeSeconds: number,
-    options: AnalysisOptions
+    options: AnalysisOptions,
+    inspect?: (signal: Float64Array, polynomial: Float64Array | null) => void
 ): FormantFrameAnalysis {
     const maximumFormants = clamp(Math.round(options.maximumFormants * 2) / 2, 1, 8);
     const poleCount = Math.max(2, Math.round(maximumFormants * 2));
@@ -683,6 +684,7 @@ function estimatePreparedFormants(
 
     const predictorCoefficients = praatBurgCoefficients(signal, poleCount);
     if (predictorCoefficients === null) {
+        inspect?.(signal, null);
         return emptyResult(maximumIntensity);
     }
     const polynomial = new Float64Array(poleCount + 1);
@@ -691,6 +693,7 @@ function estimatePreparedFormants(
         polynomial[index + 1] = -predictorCoefficients[index];
     }
 
+    inspect?.(signal, polynomial);
     const candidates = polynomialRoots(polynomial)
         .map((root) => {
             const magnitudeSquared = root.re * root.re + root.im * root.im;
@@ -731,6 +734,90 @@ function estimatePreparedFormants(
             .fill(null)
             .map((_, index) => (candidates[index] ? candidates[index].bandwidth : null)),
         formantIntensity: maximumIntensity,
+    };
+}
+
+export interface SpectrumOptions {
+    windowMs: number;
+    order: number;
+    ceilingHz: number;
+    preEmphasisHz: number;
+}
+
+export interface FrameSpectrum {
+    fftDb: Float32Array;
+    envelopeDb: Float32Array | null;
+    binHz: number;
+    formantsHz: (number | null)[];
+    formantBandwidthsHz: (number | null)[];
+}
+
+// The worker only receives a short PCM slice centred on the requested time.
+// Both spectra use the exact Gaussian-windowed samples used for the Burg roots.
+export function analyzeFrameSpectrum(
+    samples: Float32Array,
+    sampleRate: number,
+    settings: SpectrumOptions
+): FrameSpectrum | null {
+    const options = {
+        ...DEFAULT_OPTIONS,
+        maximumFormants: settings.order / 2,
+        formantCeilingHz: Math.min(settings.ceilingHz, sampleRate / 2),
+        formantWindowLengthSeconds: settings.windowMs / 1000,
+        preEmphasisFromHz: settings.preEmphasisHz,
+    };
+    const prepared = prepareFormantSignal(samples, sampleRate, options);
+    const inspected: { curves?: ReturnType<typeof spectrumCurves> } = {};
+    const frame = estimatePreparedFormants(
+        prepared,
+        samples.length / (2 * sampleRate),
+        options,
+        (signal, polynomial) => {
+            inspected.curves = spectrumCurves(signal, polynomial, prepared.sampleRate);
+        }
+    );
+    if (!inspected.curves) return null;
+    return {
+        ...inspected.curves,
+        formantsHz: frame.formantsHz,
+        formantBandwidthsHz: frame.formantBandwidthsHz,
+    };
+}
+
+function spectrumCurves(signal: Float64Array, polynomial: Float64Array | null, rate: number) {
+    const size = 2 ** Math.ceil(Math.log2(Math.max(2048, signal.length * 2)));
+    const powerSpectrum = (data: Float64Array) => {
+        const padded = new Float64Array(size);
+        padded.set(data);
+        const { real, imag } = FFT(padded);
+        const power = new Float64Array(size / 2 + 1);
+        for (let i = 0; i < power.length; i++) power[i] = real[i] ** 2 + imag[i] ** 2;
+        return power;
+    };
+    const power = powerSpectrum(signal);
+    const envelope = polynomial && powerSpectrum(polynomial);
+    if (envelope) {
+        // Estimate excitation power from the prediction residual X*A, using
+        // Parseval symmetry. The jsfft scale on A cancels in G² / |A|².
+        let residual = 0;
+        for (let i = 0; i < power.length; i++) {
+            const weight = i === 0 || i === size / 2 ? 1 : 2;
+            residual += weight * power[i] * envelope[i];
+        }
+        for (let i = 0; i < envelope.length; i++) {
+            envelope[i] = residual / Math.max(1e-24, size * envelope[i]);
+        }
+    }
+    let reference = 0;
+    for (let i = 0; i < power.length; i++) {
+        reference = Math.max(reference, power[i], envelope?.[i] ?? 0);
+    }
+    if (!(reference > 0) || !Number.isFinite(reference)) return null;
+    const decibels = (value: number) => 10 * Math.log10(Math.max(1e-15, value / reference));
+    return {
+        binHz: rate / size,
+        fftDb: Float32Array.from(power, decibels),
+        envelopeDb: envelope && Float32Array.from(envelope, decibels),
     };
 }
 

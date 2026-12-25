@@ -6,6 +6,7 @@ import {
     AnalysisOptions,
     PitchAlgorithm,
     RealtimeAnalysisPrecision,
+    SpectrumOptions,
 } from './analysis';
 import { decodeFile } from './audio-import';
 import { AURORA_GRADIENT } from './color-util';
@@ -32,6 +33,7 @@ import { SpectrogramWindowFunction } from './spectrogram';
 import { RenderParameters, SpectrogramGPURenderer } from './spectrogram-render';
 import {
     offThreadAnalyzeAcoustics,
+    offThreadFrameSpectrum,
     offThreadGenerateEntireSpectrogram,
     offThreadGenerateSpectrogram,
     prepareAcousticWorkers,
@@ -335,6 +337,10 @@ class SpectroEngine {
     private recordingChunks: Float32Array[] = [];
 
     private recordingSampleRate = 48000;
+
+    // Reference the existing rolling input without copying samples while collapsed.
+    private liveSpectrumInput: Float32Array | null = null;
+    private liveSpectrumEnd = 0;
 
     private isRecordingMicrophone = false;
 
@@ -696,6 +702,8 @@ class SpectroEngine {
                 rolling.set(chunk, rollingLength);
                 rollingLength += chunk.length;
                 receivedSamples += chunk.length;
+                this.liveSpectrumInput = rolling;
+                this.liveSpectrumEnd = receivedSamples;
                 this.recordingChunks.push(chunk);
                 this.sessionElapsedSeconds = receivedSamples / audioCtx.sampleRate;
                 this.waveformRenderer.appendLive(chunk, this.sessionElapsedSeconds);
@@ -796,6 +804,7 @@ class SpectroEngine {
             window.clearTimeout(this.visibleMediaAnalysisTimer);
             this.visibleMediaAnalysisTimer = null;
         }
+        this.liveSpectrumInput = null;
         this.activeMediaId = id;
         const view = this.activeMedia()?.views[this.mode] || { zoom: 1, timeOffset: 0 };
         this.timeOffset = view.timeOffset;
@@ -1347,6 +1356,27 @@ class SpectroEngine {
             link.click();
             URL.revokeObjectURL(link.href);
         }, 'image/png');
+    }
+
+    async readSpectrum(settings: SpectrumOptions) {
+        const item = this.activeMedia();
+        const samples = item?.samples ?? this.liveSpectrumInput;
+        if (!samples) return null;
+
+        const rate = item?.sampleRate ?? this.recordingSampleRate;
+        const length = item ? samples.length : Math.min(samples.length, this.liveSpectrumEnd);
+        // Include context for resampling and pre-emphasis, also at file boundaries.
+        const half = Math.ceil(rate * (settings.windowMs / 1000 + 0.01));
+        const centre = item
+            ? Math.round(this.playbackOffsetSeconds * rate)
+            : Math.max(0, length - half);
+        const start = Math.max(0, centre - half);
+        const end = Math.min(length, centre + half);
+        const slice = new Float32Array(2 * half);
+        slice.set(samples.subarray(start, end), start - (centre - half));
+        const timeSeconds = (item ? centre : this.liveSpectrumEnd - length + centre) / rate;
+        const spectrum = await offThreadFrameSpectrum(slice, rate, settings);
+        return { timeSeconds, spectrum, sampleRate: rate };
     }
 
     private activeMedia() {
@@ -2534,6 +2564,8 @@ class SpectroEngine {
     }
 
     private resetSession() {
+        this.liveSpectrumInput = null;
+        this.liveSpectrumEnd = 0;
         this.clearReturnView();
         this.statistics = emptyStatistics();
         this.liveAnalysisBatchSequence = 0;
@@ -3056,6 +3088,7 @@ if (appContainer === null) {
 
 let engine: SpectroEngine | null = null;
 const ui = initialiseControlsUi(appContainer, {
+    onReadSpectrum: (settings) => engine?.readSpectrum(settings) ?? Promise.resolve(null),
     onStartMicrophone: () => engine?.startMicrophone(),
     onStartFile: (file) => engine?.startFile(file),
     onStop: () => engine?.stop(),

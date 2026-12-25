@@ -3,11 +3,14 @@ import {
     AnalysisComputationCadence,
     AnalysisLayerSelection,
     AnalysisOptions,
+    SpectrumOptions,
     TimedAcousticAnalysis,
 } from './analysis';
 import { SpectrogramOptions, SpectrogramResult } from './spectrogram';
 import {
     ACTION_ANALYZE_ACOUSTICS,
+    ACTION_FRAME_SPECTRUM,
+    FrameSpectrumMessage,
     ACTION_ANALYZE_OFFLINE,
     ACTION_COMPUTE_SPECTROGRAM,
     ACTION_COMPUTE_SPECTROGRAM_ONLY,
@@ -130,7 +133,7 @@ function queueTask<T extends Message>(
     return new Promise((resolve, reject) => {
         getFreeWorker().then((worker) => {
             const taskTimeoutMs =
-                action === ACTION_ANALYZE_ACOUSTICS
+                action === ACTION_ANALYZE_ACOUSTICS || action === ACTION_FRAME_SPECTRUM
                     ? ACOUSTIC_TASK_TIMEOUT_MS
                     : WORKER_TASK_TIMEOUT_MS;
             let settled = false;
@@ -225,6 +228,19 @@ async function retryTransientTask<T>(task: () => Promise<T>, maximumAttempts = 3
         }
     }
     throw lastError;
+}
+
+export async function offThreadFrameSpectrum(
+    samples: Float32Array,
+    sampleRate: number,
+    settings: SpectrumOptions
+) {
+    const result = await queueTask<FrameSpectrumMessage>(
+        ACTION_FRAME_SPECTRUM,
+        { samples, sampleRate, settings },
+        [samples.buffer]
+    );
+    return result.spectrum;
 }
 
 export function getWorkerCount(): number {

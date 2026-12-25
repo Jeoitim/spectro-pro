@@ -1,5 +1,6 @@
 import {
     analyzeAcousticFrame,
+    analyzeFrameSpectrum,
     analysisCadenceForPrecision,
     analyzeFormantFrames,
     analyzeFormantsAtTimes,
@@ -466,6 +467,57 @@ function testLocalization() {
     }
 }
 
+function testFrameSpectrum() {
+    const settings = { windowMs: 30, order: 10, ceilingHz: 5500, preEmphasisHz: 50 };
+    const samples = syntheticAllPoleVowel();
+    const frame = analyzeFrameSpectrum(samples, FORMANT_SAMPLE_RATE, settings);
+    if (!frame?.envelopeDb) throw new Error('Expected a Burg envelope for voiced input');
+    const [reference] = analyzeFormantsAtTimes(samples, FORMANT_SAMPLE_RATE, [0.25], {
+        formantWindowLengthSeconds: 0.03,
+    });
+    if (frame.formantsHz.length !== 5) throw new Error('Unexpected pole count');
+    frame.formantsHz.forEach((hz, i) => {
+        const frequency = reference.formantsHz[i];
+        const bandwidth = reference.formantBandwidthsHz[i];
+        if (frequency === null || bandwidth === null) throw new Error('Missing reference pole');
+        assertNear('Spectrum pole frequency', hz, frequency, 1e-6);
+        assertNear('Spectrum bandwidth', frame.formantBandwidthsHz[i], bandwidth, 1e-6);
+    });
+    // Independently reconstruct the all-pole response from conjugate roots.
+    // Take differences so the common gain and 0 dB reference cancel.
+    const response = (bin: number) => {
+        let db = 0;
+        for (let i = 0; i < reference.formantsHz.length; i++) {
+            const hz = reference.formantsHz[i]!;
+            const radius = Math.exp(-Math.PI * reference.formantBandwidthsHz[i]! / FORMANT_SAMPLE_RATE);
+            for (const sign of [-1, 1]) {
+                const angle = 2 * Math.PI * (bin * frame.binHz + sign * hz) / FORMANT_SAMPLE_RATE;
+                db -= 10 * Math.log10(1 + radius ** 2 - 2 * radius * Math.cos(angle));
+            }
+        }
+        return db;
+    };
+    for (const bin of [70, 185, 509, 801]) {
+        assertNear('Burg envelope shape', frame.envelopeDb[bin] - frame.envelopeDb[300],
+            response(bin) - response(300), 0.02);
+    }
+    const peak = Math.max(...frame.fftDb);
+    const lpcPeak = Math.max(...frame.envelopeDb);
+    assertNear('Shared spectrum peak', Math.max(peak, lpcPeak), 0, 1e-6);
+    if (Math.abs(peak - lpcPeak) < 0.1) throw new Error('Spectra appear independently normalized');
+    assertNear('Spectrum ceiling', frame.binHz * (frame.fftDb.length - 1), 5500, 1e-6);
+    const quiet = analyzeFrameSpectrum(samples.map((x) => x * 0.25), FORMANT_SAMPLE_RATE, settings);
+    if (!quiet?.envelopeDb) throw new Error('Missing envelope after scaling input');
+    assertNear('Relative spectrum', Math.max(...quiet.fftDb), peak, 1e-5);
+    assertNear('Relative envelope', Math.max(...quiet.envelopeDb), lpcPeak, 1e-5);
+    const lowRate = analyzeFrameSpectrum(samples, 8000, { ...settings, order: 8 });
+    if (!lowRate || lowRate.formantsHz.length !== 4) throw new Error('LPC order ignored');
+    assertNear('Nyquist limit', lowRate.binHz * (lowRate.fftDb.length - 1), 4000, 1e-6);
+    if (analyzeFrameSpectrum(new Float32Array(4800), 48000, settings) !== null) {
+        throw new Error('Silence must not yield a normalized spectrum');
+    }
+}
+
 function testRecordingQuality() {
     const rate = 48000;
     const samples = stages.map(({ duration }) => new Float32Array(duration * rate));
@@ -499,6 +551,7 @@ function testRecordingQuality() {
     }
 }
 
+testFrameSpectrum();
 testRecordingQuality();
 testPitch('yin');
 testPitch('autocorrelation');

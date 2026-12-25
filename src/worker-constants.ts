@@ -3,12 +3,15 @@ import {
     AnalysisComputationCadence,
     AnalysisLayerSelection,
     AnalysisOptions,
+    FrameSpectrum,
+    SpectrumOptions,
     TimedAcousticAnalysis,
 } from './analysis';
 import { SpectrogramOptions, SpectrogramResult } from './spectrogram';
 
 export const ACTION_COMPUTE_SPECTROGRAM = 'spectrogram-compute';
 export const ACTION_COMPUTE_SPECTROGRAM_ONLY = 'spectrogram-only-compute';
+export const ACTION_FRAME_SPECTRUM = 'frame-spectrum';
 export const ACTION_ANALYZE_OFFLINE = 'offline-analyze';
 export const ACTION_ANALYZE_ACOUSTICS = 'acoustics-analyze';
 export const ACTION_PREPARE_ACOUSTIC_WASM = 'acoustic-wasm-prepare';
@@ -105,7 +108,14 @@ export type AnalyzeAcousticsMessage = MessageBase<
     }
 >;
 
+export type FrameSpectrumMessage = MessageBase<
+    typeof ACTION_FRAME_SPECTRUM,
+    { samples: Float32Array; sampleRate: number; settings: SpectrumOptions },
+    { spectrum: FrameSpectrum | null }
+>;
+
 export type Message =
+    | FrameSpectrumMessage
     | ComputeSpectrogramMessage
     | ComputeSpectrogramOnlyMessage
     | AnalyzeOfflineMessage

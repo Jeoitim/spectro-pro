@@ -3,6 +3,7 @@ import {
     AnalysisComputationCadence,
     AnalysisLayerSelection,
     analyzeFormantsAtTimes,
+    analyzeFrameSpectrum,
     analyzePitchAndIntensityFrame,
     AnalysisOptions,
     TimedAcousticAnalysis,
@@ -12,6 +13,8 @@ import { generateSpectrogram } from '../spectrogram';
 import { initializeAcousticWasm } from '../wasm-acoustic';
 import {
     ACTION_ANALYZE_ACOUSTICS,
+    ACTION_FRAME_SPECTRUM,
+    FrameSpectrumMessage,
     ACTION_ANALYZE_OFFLINE,
     ACTION_COMPUTE_SPECTROGRAM,
     ACTION_COMPUTE_SPECTROGRAM_ONLY,
@@ -130,6 +133,17 @@ async function handleWorkerMessage(event: {
         }
 
         switch (action) {
+            case ACTION_FRAME_SPECTRUM: {
+                const { samples, sampleRate, settings } =
+                    payload as FrameSpectrumMessage['request']['payload'];
+                try {
+                    const spectrum = analyzeFrameSpectrum(samples, sampleRate, settings);
+                    workerScope.postMessage({ payload: { spectrum } });
+                } catch (error) {
+                    workerScope.postMessage({ error: new Error(String(error)) });
+                }
+                break;
+            }
             case ACTION_ANALYZE_ACOUSTICS: {
                 const {
                     samplesBuffer,
