@@ -30,6 +30,7 @@ import ViewArrayIcon from '@material-ui/icons/ViewArray';
 import ZoomOutMapIcon from '@material-ui/icons/ZoomOutMap';
 import AboutDialog, { BrandMark } from './AboutDialog';
 import ScrollArea from './ScrollArea';
+import LiveMeter, { LevelReader } from './LiveMeter';
 import SpectrumPanel, { SpectrumReader, spectrumDefaults } from './SpectrumPanel';
 
 function ExpandSelectionIcon() {
@@ -119,10 +120,7 @@ interface SourceSettingsProfile {
     waveformGainDb: number;
     waveformNormalizeRecordingPeak: boolean;
     waveformAutoFitView: boolean;
-    waveformShowPeak: boolean;
-    waveformShowRms: boolean;
-    waveformShowPeakHold: boolean;
-    waveformShowClipping: boolean;
+    waveformShowLevels: boolean;
     waveformLineWidth: number;
     waveformZeroLine: boolean;
     waveformPulses: boolean;
@@ -249,6 +247,7 @@ interface MediaDragState {
 }
 
 export interface AppCallbacks {
+    onReadLevels: LevelReader;
     onReadSpectrum: SpectrumReader;
     onStartMicrophone: () => void;
     onStartFile: (file: File) => void | Promise<void>;
@@ -393,10 +392,7 @@ interface SavedSettings {
     waveformReferenceUnit?: WaveformReferenceUnit;
     waveformNormalizeRecordingPeak?: boolean;
     waveformAutoFitView?: boolean;
-    waveformShowPeak?: boolean;
-    waveformShowRms?: boolean;
-    waveformShowPeakHold?: boolean;
-    waveformShowClipping?: boolean;
+    waveformShowLevels?: boolean;
     waveformLineWidth: number;
     waveformZeroLine: boolean;
     waveformPulses: boolean;
@@ -461,6 +457,14 @@ const loadSavedSettings = (): Partial<SavedSettings> => {
             }
             window.localStorage.setItem(NARROWBAND_FREQUENCY_DEFAULT_MIGRATION_KEY, 'complete');
         }
+        // Keep the meter hidden for users who had disabled every legacy readout.
+        for (const profile of [settings, settings.liveProfile, settings.fileProfile]) {
+            if (!profile || profile.waveformShowLevels !== undefined) continue;
+            const legacy = profile as Record<string, unknown>;
+            profile.waveformShowLevels = !['Peak', 'Rms', 'PeakHold', 'Clipping'].every(
+                (key) => legacy[`waveformShow${key}`] === false
+            );
+        }
         return settings;
     } catch {
         return {};
@@ -494,6 +498,7 @@ export interface EditAvailability {
 
 export default function App({
     registerController,
+    onReadLevels,
     onReadSpectrum,
     onStartMicrophone,
     onStartFile,
@@ -638,17 +643,8 @@ export default function App({
     const [waveformAutoFitView, setWaveformAutoFitView] = useState(
         saved.liveProfile?.waveformAutoFitView ?? saved.waveformAutoFitView ?? false
     );
-    const [waveformShowPeak, setWaveformShowPeak] = useState(
-        saved.liveProfile?.waveformShowPeak ?? saved.waveformShowPeak ?? true
-    );
-    const [waveformShowRms, setWaveformShowRms] = useState(
-        saved.liveProfile?.waveformShowRms ?? saved.waveformShowRms ?? true
-    );
-    const [waveformShowPeakHold, setWaveformShowPeakHold] = useState(
-        saved.liveProfile?.waveformShowPeakHold ?? saved.waveformShowPeakHold ?? false
-    );
-    const [waveformShowClipping, setWaveformShowClipping] = useState(
-        saved.liveProfile?.waveformShowClipping ?? saved.waveformShowClipping ?? true
+    const [waveformShowLevels, setWaveformShowLevels] = useState(
+        saved.liveProfile?.waveformShowLevels ?? saved.waveformShowLevels ?? true
     );
     const [waveformLineWidth, setWaveformLineWidth] = useState(saved.waveformLineWidth ?? 1);
     const [waveformZeroLine, setWaveformZeroLine] = useState(saved.waveformZeroLine ?? true);
@@ -1052,10 +1048,7 @@ export default function App({
         waveformGainDb,
         waveformNormalizeRecordingPeak,
         waveformAutoFitView,
-        waveformShowPeak,
-        waveformShowRms,
-        waveformShowPeakHold,
-        waveformShowClipping,
+        waveformShowLevels,
         waveformLineWidth,
         waveformZeroLine,
         waveformPulses,
@@ -1110,10 +1103,7 @@ export default function App({
                 profile.waveformNormalizeRecordingPeak ?? profileMode === 'file'
             );
             setWaveformAutoFitView(profile.waveformAutoFitView ?? false);
-            setWaveformShowPeak(profile.waveformShowPeak ?? true);
-            setWaveformShowRms(profile.waveformShowRms ?? true);
-            setWaveformShowPeakHold(profile.waveformShowPeakHold ?? false);
-            setWaveformShowClipping(profile.waveformShowClipping ?? true);
+            setWaveformShowLevels(profile.waveformShowLevels ?? true);
             setWaveformLineWidth(profile.waveformLineWidth);
             setWaveformZeroLine(profile.waveformZeroLine);
             setWaveformPulses(profile.waveformPulses);
@@ -1306,6 +1296,7 @@ export default function App({
                 waveformReferenceUnit: 'dbfs',
                 waveformGainDb: 0,
                 waveformNormalizeRecordingPeak: sourceProfileMode === 'file',
+                waveformShowLevels: true,
                 waveformAutoFitView: false,
             } as SourceSettingsProfile);
         sourceProfilesRef.current[sourceProfileMode] = target;
@@ -1328,6 +1319,7 @@ export default function App({
                 waveformReferenceUnit: 'dbfs',
                 waveformGainDb: 0,
                 waveformNormalizeRecordingPeak: false,
+                waveformShowLevels: true,
                 waveformAutoFitView: false,
             },
             fileProfile: sourceProfilesRef.current.file || {
@@ -1337,6 +1329,7 @@ export default function App({
                 waveformReferenceUnit: 'dbfs',
                 waveformGainDb: 0,
                 waveformNormalizeRecordingPeak: true,
+                waveformShowLevels: true,
                 waveformAutoFitView: false,
             },
             mode,
@@ -1357,10 +1350,7 @@ export default function App({
             waveformGainDb,
             waveformNormalizeRecordingPeak,
             waveformAutoFitView,
-            waveformShowPeak,
-            waveformShowRms,
-            waveformShowPeakHold,
-            waveformShowClipping,
+            waveformShowLevels,
             waveformLineWidth,
             waveformZeroLine,
             waveformPulses,
@@ -1424,10 +1414,7 @@ export default function App({
         waveformGainDb,
         waveformNormalizeRecordingPeak,
         waveformAutoFitView,
-        waveformShowPeak,
-        waveformShowRms,
-        waveformShowPeakHold,
-        waveformShowClipping,
+        waveformShowLevels,
         waveformLineWidth,
         waveformZeroLine,
         waveformPulses,
@@ -1687,10 +1674,7 @@ export default function App({
             splCalibrationDb: splCalibration,
             normalizeRecordingPeak: sourceProfileMode === 'file' && waveformNormalizeRecordingPeak,
             autoFitView: waveformAutoFitView,
-            showPeak: waveformShowPeak,
-            showRms: waveformShowRms,
-            showPeakHold: waveformShowPeakHold,
-            showClipping: waveformShowClipping,
+            showLevels: waveformShowLevels,
         });
     }, [
         waveformGainDb,
@@ -1703,10 +1687,7 @@ export default function App({
         sourceProfileMode,
         waveformNormalizeRecordingPeak,
         waveformAutoFitView,
-        waveformShowPeak,
-        waveformShowRms,
-        waveformShowPeakHold,
-        waveformShowClipping,
+        waveformShowLevels,
         onWaveformDisplayChange,
     ]);
 
@@ -2145,10 +2126,7 @@ export default function App({
                 setWaveformGainDb(0);
                 setWaveformNormalizeRecordingPeak(sourceProfileMode === 'file');
                 setWaveformAutoFitView(false);
-                setWaveformShowPeak(true);
-                setWaveformShowRms(true);
-                setWaveformShowPeakHold(false);
-                setWaveformShowClipping(true);
+                setWaveformShowLevels(true);
                 setWaveformLineWidth(1);
                 setWaveformZeroLine(true);
                 setWaveformPulses(false);
@@ -3114,6 +3092,9 @@ export default function App({
                         </div>
                     </div>
 
+                    {sourceProfileMode === 'live' &&
+                        playState === 'playing' &&
+                        waveformShowLevels && <LiveMeter read={onReadLevels} />}
                     <div ref={axisViewRef} className="praat-view">
                         <div className="axis-stack">
                             <div className="axis-plots" style={{ gridTemplateRows: plotGridRows }}>
@@ -3236,6 +3217,7 @@ export default function App({
                                     style={{ display: waveformVisible ? undefined : 'none' }}
                                 >
                                     <canvas id="waveformCanvas" />
+                                    <div id="waveformLevels" />
                                     {!spectrogramVisible && lengthHint}
                                     <canvas
                                         id="waveformInteraction"
@@ -4087,48 +4069,30 @@ export default function App({
                                     }}
                                 />
                             </label>
-                            <div className="waveform-setting-section-label">{tr('电平显示')}</div>
                             <label className="effect-toggle">
                                 <span>
-                                    <strong>Peak</strong>
+                                    <strong>
+                                        {tr(
+                                            sourceProfileMode === 'live'
+                                                ? '显示录音电平'
+                                                : '显示波形电平'
+                                        )}
+                                    </strong>
+                                    <small>
+                                        {sourceProfileMode === 'live'
+                                            ? tr(
+                                                  '点按电平条查看峰值。达到 −3 dBFS 时预警，采样幅度达到 0.999 时提示削波。'
+                                              )
+                                            : tr(
+                                                  '显示可见范围内的原始电平。采样幅度达到 0.999 时提示 CLIP。'
+                                              )}
+                                    </small>
                                 </span>
                                 <input
                                     type="checkbox"
-                                    checked={waveformShowPeak}
-                                    onChange={(event) => setWaveformShowPeak(event.target.checked)}
-                                />
-                            </label>
-                            <label className="effect-toggle">
-                                <span>
-                                    <strong>RMS</strong>
-                                </span>
-                                <input
-                                    type="checkbox"
-                                    checked={waveformShowRms}
-                                    onChange={(event) => setWaveformShowRms(event.target.checked)}
-                                />
-                            </label>
-                            <label className="effect-toggle">
-                                <span>
-                                    <strong>{tr('峰值保持')}</strong>
-                                </span>
-                                <input
-                                    type="checkbox"
-                                    checked={waveformShowPeakHold}
+                                    checked={waveformShowLevels}
                                     onChange={(event) =>
-                                        setWaveformShowPeakHold(event.target.checked)
-                                    }
-                                />
-                            </label>
-                            <label className="effect-toggle">
-                                <span>
-                                    <strong>{tr('削波提示')}</strong>
-                                </span>
-                                <input
-                                    type="checkbox"
-                                    checked={waveformShowClipping}
-                                    onChange={(event) =>
-                                        setWaveformShowClipping(event.target.checked)
+                                        setWaveformShowLevels(event.target.checked)
                                     }
                                 />
                             </label>

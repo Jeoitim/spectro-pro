@@ -1,4 +1,5 @@
 import { FFT } from 'jsfft';
+import { CLIPPING_THRESHOLD } from './math-util';
 import { analyzePitchAndIntensityFrame } from './analysis';
 
 export const stages = [
@@ -17,7 +18,7 @@ export function level(samples: Float32Array) {
         const amplitude = Math.abs(sample);
         peak = Math.max(peak, amplitude);
         power += amplitude * amplitude;
-        if (amplitude >= 0.999) clipped++;
+        if (amplitude >= CLIPPING_THRESHOLD) clipped++;
     }
     return {
         peak: 20 * Math.log10(peak),

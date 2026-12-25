@@ -358,11 +358,13 @@ class SpectroEngine {
         const stage = document.querySelector('#spectrogramStage');
         const waveformCanvas = document.querySelector('#waveformCanvas');
         const waveformStage = document.querySelector('#waveformStage');
+        const waveformLevels = document.querySelector('#waveformLevels');
         if (
             !(canvas instanceof HTMLCanvasElement) ||
             !(overlay instanceof HTMLCanvasElement) ||
             !(stage instanceof HTMLElement) ||
             !(waveformCanvas instanceof HTMLCanvasElement) ||
+            !(waveformLevels instanceof HTMLElement) ||
             !(waveformStage instanceof HTMLElement)
         ) {
             throw new Error('Unable to initialise the Spectro Pro display');
@@ -372,7 +374,7 @@ class SpectroEngine {
         this.overlay = overlay;
         this.stage = stage;
         this.waveformStage = waveformStage;
-        this.waveformRenderer = new WaveformRenderer(waveformCanvas);
+        this.waveformRenderer = new WaveformRenderer(waveformCanvas, waveformLevels);
 
         const config = modeConfiguration(this.mode, this.sampleRate, this.customWindowLengthMs);
         this.spectrogramBuffer = new Circular2DBuffer(
@@ -641,6 +643,10 @@ class SpectroEngine {
     updateWaveformDisplay(parameters: Partial<WaveformDisplayOptions>) {
         this.waveformRenderer.updateDisplay(parameters);
         this.overlayDirty = true;
+    }
+
+    readLiveLevels() {
+        return this.waveformRenderer.readLiveLevels();
     }
 
     fitWaveformView() {
@@ -1296,6 +1302,7 @@ class SpectroEngine {
         let y = 0;
         if (waveformHeight > 0 && waveformCanvas instanceof HTMLCanvasElement) {
             ctx.drawImage(waveformCanvas, 0, y, width, waveformHeight);
+            this.waveformRenderer.drawExportLevels(ctx);
             y += waveformHeight;
         }
         if (dividerHeight > 0) {
@@ -3088,6 +3095,7 @@ if (appContainer === null) {
 
 let engine: SpectroEngine | null = null;
 const ui = initialiseControlsUi(appContainer, {
+    onReadLevels: () => engine?.readLiveLevels() ?? null,
     onReadSpectrum: (settings) => engine?.readSpectrum(settings) ?? Promise.resolve(null),
     onStartMicrophone: () => engine?.startMicrophone(),
     onStartFile: (file) => engine?.startFile(file),

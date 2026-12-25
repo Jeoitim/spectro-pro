@@ -1,3 +1,6 @@
+// Shared by the waveform meter and the guided recording quality check.
+export const CLIPPING_THRESHOLD = 0.999;
+
 export type TypedArray =
     | Int8Array
     | Uint8Array

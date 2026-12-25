@@ -44,6 +44,10 @@ In **Acoustic overview**, expand **Spectrum & formants** below the formant cards
 
 ## Recording quality check
 
+While recording, the meter above the waveform shows RMS over the last 300 ms. The white line marks the highest peak over the last 1.5 seconds. Tap the meter to see Peak (300 ms) and Hold (1.5 s). The status turns yellow at −3 dBFS and red at a sample magnitude of 0.999. Display gain and zoom do not affect these measurements.
+
+Use **Settings → Waveform → Show input meter** to hide the meter. In file mode, **Show waveform levels** independently controls Peak, RMS and clipping warnings for the visible range.
+
 Click the **Spectro Pro** logo in the upper left and choose **Recording quality check**. Stop playback or recording, click **Start check**, and allow microphone access. After a three-second countdown, stay quiet for 10 seconds, hold /a/ for 5 seconds, increase your volume for 6 seconds, hold /s/ for 4 seconds, then alternate speech and pauses for 8 seconds. Audio stays in memory on your device. Cancelling or leaving the check releases the microphone.
 
 The report includes background RMS, noise power spectrum, estimated SNR, peak level and clipping percentage. SNR compares vowel power after subtracting background power to the background power. Samples with absolute amplitude of at least 0.999 count as clipped. Mains peaks and signs of gating during pauses are estimates. Reported track settings can differ from the requested values. Hardware processing may remain active even when browser speech processing is off.

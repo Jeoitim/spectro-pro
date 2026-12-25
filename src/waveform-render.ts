@@ -1,4 +1,4 @@
-import { clamp } from './math-util';
+import { clamp, CLIPPING_THRESHOLD } from './math-util';
 import { getPlotSelectionTheme } from './plot-theme';
 
 export type WaveformThemeName =
@@ -112,10 +112,7 @@ export interface WaveformDisplayOptions {
     splCalibrationDb: number;
     normalizeRecordingPeak: boolean;
     autoFitView: boolean;
-    showPeak: boolean;
-    showRms: boolean;
-    showPeakHold: boolean;
-    showClipping: boolean;
+    showLevels: boolean;
 }
 
 export interface WaveformSelection {
@@ -318,10 +315,6 @@ export class WaveformRenderer {
 
     private lastVisiblePeak = 0;
 
-    private heldPeak = 0;
-
-    private heldPeakUpdatedAt = 0;
-
     private displayOptions: WaveformDisplayOptions = {
         gainDb: 0,
         lineWidth: 1,
@@ -332,13 +325,10 @@ export class WaveformRenderer {
         splCalibrationDb: 0,
         normalizeRecordingPeak: false,
         autoFitView: false,
-        showPeak: true,
-        showRms: true,
-        showPeakHold: false,
-        showClipping: true,
+        showLevels: true,
     };
 
-    constructor(canvas: HTMLCanvasElement) {
+    constructor(canvas: HTMLCanvasElement, private readonly levels: HTMLElement) {
         const context = canvas.getContext('2d');
         if (context === null) {
             throw new Error('Unable to initialise the waveform display');
@@ -356,6 +346,7 @@ export class WaveformRenderer {
 
     setTheme(themeName: WaveformThemeName) {
         this.themeName = themeName;
+        this.levels.classList.toggle('light', themeName === 'Praat' || themeName === 'Audacity®');
     }
 
     updateDisplay(parameters: Partial<WaveformDisplayOptions>) {
@@ -363,6 +354,7 @@ export class WaveformRenderer {
             ...this.displayOptions,
             ...parameters,
         };
+        this.levels.hidden = !this.displayOptions.showLevels;
     }
 
     setOfflineSamples(samples: Float32Array, sampleRate: number) {
@@ -405,6 +397,20 @@ export class WaveformRenderer {
         }
         this.liveLength = Math.min(this.liveSamples.length, this.liveLength + samples.length);
         this.liveEndTimeSeconds = endTimeSeconds;
+    }
+
+    // Use the raw rolling buffer, including peaks between UI refreshes. The hold
+    // window expires in audio time, independently of the viewport and frame rate.
+    readLiveLevels() {
+        if (this.source !== 'live' || this.liveLength === 0) return null;
+        const end = this.liveEndTimeSeconds;
+        const recent = this.range(end - 0.3, end);
+        const held = this.range(end - 1.5, end);
+        return {
+            rms: Math.sqrt(recent.sumSquares / Math.max(1, recent.sampleCount)),
+            peak: Math.max(Math.abs(recent.minimum), Math.abs(recent.maximum)),
+            hold: Math.max(Math.abs(held.minimum), Math.abs(held.maximum)),
+        };
     }
 
     appendLivePulseTimes(pulseTimes: number[]) {
@@ -528,8 +534,12 @@ export class WaveformRenderer {
         }
         ctx.stroke();
 
-        const rms = visibleSampleCount <= 0 ? 0 : Math.sqrt(visibleSumSquares / visibleSampleCount);
-        this.drawLevelReadout(visiblePeak, rms, effectiveGain);
+        if (this.source === 'offline' && this.displayOptions.showLevels) {
+            const rms = Math.sqrt(visibleSumSquares / Math.max(1, visibleSampleCount));
+            const label = this.formatLevels(visiblePeak, rms).join('\n');
+            if (this.levels.textContent !== label) this.levels.textContent = label;
+            this.levels.classList.toggle('clipped', visiblePeak >= CLIPPING_THRESHOLD);
+        }
 
         const xForTime = (seconds: number) => ((seconds - viewStartSeconds) / duration) * width;
         if (this.displayOptions.showPulses) {
@@ -635,63 +645,54 @@ export class WaveformRenderer {
     }
 
     private resetAdaptiveDisplay() {
+        this.levels.textContent = '';
+        this.levels.classList.remove('clipped');
         this.autoGain = 1;
         this.autoFitWasEnabled = false;
         this.lastVisiblePeak = 0;
-        this.heldPeak = 0;
-        this.heldPeakUpdatedAt = 0;
     }
 
-    private drawLevelReadout(peak: number, rms: number, displayGain: number) {
-        const { showPeak, showRms, showPeakHold, showClipping } = this.displayOptions;
-        const clipped = peak * displayGain > 1;
-        if (!showPeak && !showRms && !showPeakHold && !(showClipping && clipped)) {
-            return;
-        }
-
-        const now = performance.now();
-        if (peak >= this.heldPeak || now - this.heldPeakUpdatedAt > 1500) {
-            this.heldPeak = peak;
-            this.heldPeakUpdatedAt = now;
-        }
-
+    private formatLevels(peak: number, rms: number) {
+        const unitMode = this.source === 'live' ? 'dbfs' : this.displayOptions.referenceUnit;
         const formatLevel = (value: number) => {
-            if (this.displayOptions.referenceUnit === 'none') {
+            if (unitMode === 'none') {
                 return value.toFixed(4);
             }
             let decibels = amplitudeToDbfs(value);
             let unit = 'dBFS';
-            if (this.displayOptions.referenceUnit === 'dbspl') {
+            if (unitMode === 'dbspl') {
                 decibels = amplitudeToDbspl(value, this.displayOptions.splCalibrationDb);
                 unit = this.displayOptions.splCalibrationDb === 0 ? 'dB SPL*' : 'dB SPL';
             }
             return Number.isFinite(decibels) ? `${decibels.toFixed(1)} ${unit}` : `−∞ ${unit}`;
         };
-        const lines: { label: string; alert?: boolean }[] = [];
-        if (showPeak) {
-            lines.push({ label: `Peak  ${formatLevel(peak)}` });
-        }
-        if (showRms) {
-            lines.push({ label: `RMS  ${formatLevel(rms)}` });
-        }
-        if (showPeakHold) {
-            lines.push({ label: `Hold  ${formatLevel(this.heldPeak)}` });
-        }
-        if (showClipping && clipped) {
-            lines.push({ label: 'CLIP', alert: true });
-        }
+        return [`Peak  ${formatLevel(peak)}`, `RMS  ${formatLevel(rms)}`];
+    }
+
+    // The on-screen labels are HTML. Composite the readings onto exported PNGs.
+    drawExportLevels(ctx: CanvasRenderingContext2D) {
+        if (!this.displayOptions.showLevels) return;
+        const live = this.readLiveLevels();
+        const lines = live
+            ? this.formatLevels(live.peak, live.rms)
+            : this.levels.textContent?.split('\n').filter(Boolean) ?? [];
+        const clipped = live
+            ? live.hold >= CLIPPING_THRESHOLD
+            : this.levels.classList.contains('clipped');
+        if (clipped) lines.unshift('CLIP');
+        if (!lines.length) return;
 
         const clientWidth = Math.max(1, this.canvas.clientWidth);
-        const pixelRatio = Math.max(1, this.canvas.width / clientWidth);
+        const pixelRatio = ctx.canvas.width / clientWidth;
         const narrow = clientWidth < 760;
-        const fontSize = (narrow ? 9 : 11) * pixelRatio;
-        const lineHeight = (narrow ? 13 : 16) * pixelRatio;
+        const fontSize = (narrow ? 10 : 11) * pixelRatio;
+        const lineHeight = (narrow ? 14 : 16) * pixelRatio;
         const padding = (narrow ? 5 : 8) * pixelRatio;
         const gap = (narrow ? 5 : 8) * pixelRatio;
-        const { context: ctx, canvas } = this;
+        const { canvas } = ctx;
         ctx.save();
         ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Consolas, monospace`;
-        const contentWidth = Math.max(...lines.map(({ label }) => ctx.measureText(label).width));
+        const contentWidth = Math.max(...lines.map((label) => ctx.measureText(label).width));
         const boxWidth = contentWidth + padding * 2;
         const boxHeight = lines.length * lineHeight + padding * 1.5;
         const left = canvas.width - boxWidth - gap;
@@ -701,12 +702,13 @@ export class WaveformRenderer {
                 ? 'rgba(255,255,255,0.82)'
                 : 'rgba(2,6,15,0.72)';
         ctx.fillRect(left, top, boxWidth, boxHeight);
-        lines.forEach(({ label, alert }, index) => {
-            ctx.fillStyle = alert
-                ? '#ff3b30'
-                : this.themeName === 'Praat' || this.themeName === 'Audacity®'
-                ? '#172033'
-                : '#dce8f8';
+        lines.forEach((label, index) => {
+            ctx.fillStyle =
+                label === 'CLIP'
+                    ? '#ff3b30'
+                    : this.themeName === 'Praat' || this.themeName === 'Audacity®'
+                    ? '#172033'
+                    : '#dce8f8';
             ctx.fillText(label, left + padding, top + padding + (index + 0.72) * lineHeight);
         });
         ctx.restore();

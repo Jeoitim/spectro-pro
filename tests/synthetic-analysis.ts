@@ -20,6 +20,7 @@ import {
     compressAmplitude,
     dbToLinear,
     expandAmplitude,
+    WaveformRenderer,
 } from '../src/waveform-render';
 
 const SAMPLE_RATE = 48000;
@@ -396,6 +397,33 @@ function testWaveformDisplayMath() {
     assertNear('log enhancement inverse', expandAmplitude(compressAmplitude(-0.1)), -0.1, 1e-12);
 }
 
+function testLiveMeter() {
+    const canvas = { getContext: () => ({}) } as unknown as HTMLCanvasElement;
+    const levels = { classList: { remove: () => {} } } as unknown as HTMLElement;
+    const renderer = new WaveformRenderer(canvas, levels);
+    renderer.startLive(1000, 2);
+    if (renderer.readLiveLevels() !== null) throw new Error('Empty meter should have no readings');
+    const quiet = new Float32Array(400).fill(0.125);
+    renderer.appendLive(quiet, 0.4);
+    renderer.updateDisplay({ gainDb: 24, autoFitView: true });
+    assertNear('Raw input ignores display gain', renderer.readLiveLevels()!.peak, 0.125, 0);
+    renderer.appendLive(new Float32Array([-1]), 0.401);
+    renderer.appendLive(quiet, 0.801);
+    const recent = renderer.readLiveLevels()!;
+    assertNear('300 ms RMS', recent.rms, 0.125, 1e-9);
+    assertNear('300 ms peak', recent.peak, 0.125, 0);
+    assertNear('Single negative overload held between reads', recent.hold, 1, 0);
+    renderer.appendLive(new Float32Array(1050).fill(0.75), 1.851);
+    assertNear('Peak remains after 1.45 s', renderer.readLiveLevels()!.hold, 1, 0);
+    renderer.appendLive(quiet, 2.251);
+    const wrapped = renderer.readLiveLevels()!;
+    assertNear('Expired overload and retained lower peak', wrapped.hold, 0.75, 0);
+    assertNear('RMS across ring-buffer wrap', wrapped.rms, 0.125, 1e-9);
+    renderer.startLive(1000, 2);
+    renderer.appendLive(new Float32Array(10), 0.01);
+    assertNear('New recording clears held peak', renderer.readLiveLevels()!.hold, 0, 0);
+}
+
 function testSpectrogramWindowFunctions() {
     const functions: SpectrogramWindowFunction[] = [
         'rectangular',
@@ -562,6 +590,7 @@ testFormants();
 testSpectrogramDisplayPreEmphasis();
 testFrequencyScales();
 testWaveformDisplayMath();
+testLiveMeter();
 testSpectrogramWindowFunctions();
 testLocalization();
 

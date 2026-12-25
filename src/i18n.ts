@@ -184,9 +184,19 @@ const ENGLISH: { [key: string]: string } = {
     '根据可见区域峰值调整，不用于比较真实电平':
         'Adjust from the visible peak; not suitable for true level comparisons',
     适配当前视图: 'Fit current view',
-    电平显示: 'Level display',
-    峰值保持: 'Peak hold',
-    削波提示: 'Clipping warning',
+    录音电平: 'Input level',
+    显示录音电平: 'Show input meter',
+    显示波形电平: 'Show waveform levels',
+    正常: 'Normal',
+    接近削波: 'Near clip',
+    削波: 'Clipping',
+    无信号: 'No signal',
+    查看峰值: 'Show peak',
+    隐藏峰值: 'Hide peak',
+    '点按电平条查看峰值。达到 −3 dBFS 时预警，采样幅度达到 0.999 时提示削波。':
+        'Tap the meter to see peak values. Warnings start at −3 dBFS and clipping at a sample magnitude of 0.999.',
+    '显示可见范围内的原始电平。采样幅度达到 0.999 时提示 CLIP。':
+        'Raw levels in the visible range. CLIP appears when a sample reaches a magnitude of 0.999.',
     语谱主题: 'Spectrogram theme',
     波形主题: 'Waveform theme',
     波形垂直缩放: 'Waveform vertical scale',

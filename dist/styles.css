@@ -1571,6 +1571,230 @@ button.media-row {
     background: #040712;
 }
 
+.live-meter {
+    display: grid;
+    flex: none;
+    grid-template-areas: "title gauge peak" "rms gauge status";
+    grid-template-columns: 140px minmax(0, 1fr) 170px;
+    align-items: center;
+    gap: 2px 14px;
+    margin: 7px 12px 0;
+    padding: 7px 13px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--frost);
+    box-shadow: var(--glint);
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+    text-align: left;
+    touch-action: manipulation;
+    cursor: pointer;
+}
+
+.live-meter + .praat-view {
+    min-height: 130px;
+}
+
+.live-meter:focus-visible {
+    outline: 2px solid var(--accent);
+}
+
+.meter-title {
+    grid-area: title;
+}
+
+.meter-status,
+.meter-rms,
+.meter-peak {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.meter-status {
+    grid-area: status;
+    justify-self: end;
+    font-weight: 600;
+    color: var(--positive);
+}
+
+.meter-status::before {
+    content: '';
+    height: 7px;
+    width: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.live-meter.silent .meter-status { color: var(--muted); }
+.live-meter.warn .meter-status { color: #ffce54; }
+.live-meter.clip .meter-status { color: #ff7386; }
+html.light-ui .live-meter.warn .meter-status { color: #925100; }
+html.light-ui .live-meter.clip .meter-status { color: #bc1538; }
+
+.meter-rms {
+    grid-area: rms;
+}
+
+.meter-rms strong {
+    color: var(--text);
+    font-size: 19px;
+    line-height: 24px;
+    letter-spacing: -0.025em;
+}
+
+.meter-peak {
+    grid-area: peak;
+    justify-self: end;
+    color: var(--accent);
+    font-size: 11px;
+}
+
+.meter-peak b {
+    color: var(--text);
+}
+
+.meter-peak svg {
+    font-size: 16px;
+    margin: 0 -3px;
+}
+
+.live-meter[aria-expanded=true] svg { transform: rotate(180deg); }
+
+.meter-gauge {
+    grid-area: gauge;
+    margin-top: 7px;
+}
+
+.meter-track {
+    position: relative;
+    display: block;
+    height: 9px;
+    border-radius: 3px;
+    background: linear-gradient(
+        to right,
+        rgba(88, 165, 210, 0.2) 95%,
+        rgba(255, 200, 63, 0.58) 95% 98.33%,
+        rgba(255, 71, 86, 0.72) 98.33%
+    );
+}
+
+.meter-track span {
+    display: block;
+    height: 100%;
+    background: linear-gradient(95deg, #008de7, #19cde7);
+    border-radius: inherit;
+    transition: width 80ms linear;
+}
+
+.live-meter.warn .meter-track span { background: #f9be42; }
+.live-meter.clip .meter-track span { background: #f54964; }
+
+.meter-track i {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: #fff;
+    box-shadow: 0 0 2px 1px #09213e80;
+}
+
+.meter-ticks {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    font-size: 10px;
+    line-height: 12px;
+}
+
+@media (max-width: 700px) {
+    .live-meter {
+        grid-template-areas: "title status" "rms peak" "gauge gauge";
+        grid-template-columns: 1fr auto;
+        gap: 2px 4px;
+        margin: 6px 7px 0;
+        padding: 6px 10px;
+    }
+    .meter-gauge { margin-top: 5px; }
+}
+
+@media (max-width: 365px) {
+    .meter-peak { gap: 3px; font-size: 10px; }
+    .meter-rms { gap: 3px; font-size: 10px; }
+    .meter-rms strong { font-size: 16px; }
+}
+
+@media (max-height: 620px) and (max-width: 700px) {
+    .live-meter {
+        grid-template-areas: "rms peak status" "gauge gauge gauge";
+        grid-template-columns: 1fr auto auto;
+        column-gap: 10px;
+    }
+    .meter-title, .meter-ticks { display: none; }
+    .meter-gauge { margin: 2px 0 3px; }
+    .live-meter[aria-expanded=true] {
+        grid-template-areas: "rms status" "gauge gauge" "peak peak";
+        grid-template-columns: 1fr auto;
+    }
+}
+
+/* Keep text at screen resolution even when the waveform is rendered at 50%. */
+#waveformLevels {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 1;
+    pointer-events: none;
+    user-select: none;
+    white-space: pre;
+    text-align: right;
+    font: 600 10px/14px ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+    color: #dce8f8;
+    background: rgba(2, 6, 15, 0.78);
+    padding: 3px 6px;
+    border-radius: 6px;
+}
+
+#waveformLevels:empty:not(.clipped) {
+    display: none;
+}
+
+#waveformLevels.light {
+    color: #172033;
+    background: rgba(255, 255, 255, 0.86);
+}
+
+#waveformLevels.clipped::before {
+    content: 'CLIP';
+    display: inline-block;
+    padding: 0 4px;
+    border-radius: 4px;
+    color: white;
+    background: #c4203a;
+}
+
+#waveformLevels.clipped:not(:empty)::before {
+    margin-right: 6px;
+}
+
+@media (min-width: 960px) {
+    #waveformLevels {
+        font-size: 11px;
+        line-height: 16px;
+    }
+}
+
 #waveformInteraction {
     z-index: 2;
 }
@@ -2724,15 +2948,6 @@ html[lang='en'] .settings-tabs button {
     font-style: normal;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-}
-
-.waveform-setting-section-label {
-    padding-top: 4px;
-    color: #7f8da3;
-    font-size: 10px;
-    font-weight: 750;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
 }
 
 .select-row {
