@@ -33,6 +33,12 @@ _Waveform, spectrogram, F0, formants, and intensity tracks for the same speech s
 -   PNG export of the current spectrogram view
 -   Fully local processing: audio never leaves the browser
 
+## Recording quality check
+
+Click the **Spectro Pro** logo in the upper left and choose **Recording quality check**. Stop playback or recording, click **Start check**, and allow microphone access. After a three-second countdown, stay quiet for 10 seconds, hold /a/ for 5 seconds, increase your volume for 6 seconds, hold /s/ for 4 seconds, then alternate speech and pauses for 8 seconds. Audio stays in memory on your device. Cancelling or leaving the check releases the microphone.
+
+The report includes background RMS, noise power spectrum, estimated SNR, peak level and clipping percentage. SNR compares vowel power after subtracting background power to the background power. Samples with absolute amplitude of at least 0.999 count as clipped. Mains peaks and signs of gating during pauses are estimates. Reported track settings can differ from the requested values. Hardware processing may remain active even when browser speech processing is off.
+
 ## Importing and expanding a selection
 
 For a long recording, drag across the waveform or spectrogram and click **Expand**. The plot shows the current time limit and selection duration. Repeat for a smaller region if needed. **Back** restores the previous view and **All** shows the whole waveform.

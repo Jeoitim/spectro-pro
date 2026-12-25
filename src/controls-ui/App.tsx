@@ -28,6 +28,8 @@ import StopIcon from '@material-ui/icons/Stop';
 import UndoIcon from '@material-ui/icons/Undo';
 import ViewArrayIcon from '@material-ui/icons/ViewArray';
 import ZoomOutMapIcon from '@material-ui/icons/ZoomOutMap';
+import AboutDialog, { BrandMark } from './AboutDialog';
+import ScrollArea from './ScrollArea';
 
 function ExpandSelectionIcon() {
     return (
@@ -648,6 +650,8 @@ export default function App({
     const [waveformLineWidth, setWaveformLineWidth] = useState(saved.waveformLineWidth ?? 1);
     const [waveformZeroLine, setWaveformZeroLine] = useState(saved.waveformZeroLine ?? true);
     const [waveformPulses, setWaveformPulses] = useState(saved.waveformPulses ?? false);
+    const [aboutOpen, setAboutOpen] = useState(false);
+    const closeAbout = useCallback(() => setAboutOpen(false), []);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [metricsOpen, setMetricsOpen] = useState(false);
     const [metricsCollapsed, setMetricsCollapsed] = useState(false);
@@ -1466,11 +1470,12 @@ export default function App({
         const handleKeyboardShortcut = (event: KeyboardEvent) => {
             const target = event.target;
             if (
+                aboutOpen ||
                 event.ctrlKey ||
                 event.metaKey ||
                 (target instanceof HTMLElement &&
                     (target.isContentEditable ||
-                        target.closest('input, select, textarea') !== null))
+                        target.closest('input, select, textarea, .brand') !== null))
             ) {
                 return;
             }
@@ -1534,6 +1539,7 @@ export default function App({
             window.removeEventListener('blur', finishKeyboardAudition);
         };
     }, [
+        aboutOpen,
         activeMediaId,
         transport.currentSeconds,
         transport.durationSeconds,
@@ -2501,20 +2507,24 @@ export default function App({
 
     return (
         <div className="app-shell">
+            {aboutOpen && (
+                <AboutDialog
+                    busy={playState !== 'stopped' || transport.isPlaying}
+                    onClose={closeAbout}
+                />
+            )}
             <header className="topbar">
-                <div className="brand">
-                    <span className="brand-mark" aria-hidden="true">
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                    </span>
-                    <div>
-                        <strong>Spectro</strong>
-                        <span>PRO</span>
-                    </div>
-                </div>
+                <button
+                    className="brand"
+                    aria-label={tr('关于 Spectro Pro')}
+                    title={tr('关于 Spectro Pro')}
+                    aria-haspopup="dialog"
+                    onClick={() => setAboutOpen(true)}
+                >
+                    <BrandMark />
+                    <strong>Spectro</strong>
+                    <span>PRO</span>
+                </button>
 
                 <div className="source-status">
                     <span className={`status-dot ${playState}`} />
@@ -2736,9 +2746,11 @@ export default function App({
                         </span>
                         <i className={`status-dot ${playState}`} />
                     </button>
-                    <div
-                        ref={mediaListRef}
-                        className={`media-list ${draggedMediaId !== null ? 'dragging' : ''}`}
+                    <ScrollArea
+                        label={tr('播放列表')}
+                        className="playlist-scroll"
+                        contentRef={mediaListRef}
+                        contentClassName={`media-list ${draggedMediaId !== null ? 'dragging' : ''}`}
                     >
                         <span
                             ref={mediaDropIndicatorRef}
@@ -2801,7 +2813,9 @@ export default function App({
                                                           '双击重命名'
                                                       )}`}
                                                 {item.edited && (
-                                                    <em className="media-edited-mark">{tr('已编辑')}</em>
+                                                    <em className="media-edited-mark">
+                                                        {tr('已编辑')}
+                                                    </em>
                                                 )}
                                             </small>
                                         </span>
@@ -2826,9 +2840,13 @@ export default function App({
                                 </div>
                             ))
                         )}
-                    </div>
+                    </ScrollArea>
                 </aside>
-                <section className="visualizer-card">
+                <ScrollArea
+                    label={tr('语谱图')}
+                    className="workspace-scroll"
+                    contentClassName="visualizer-card"
+                >
                     <div className="visualizer-toolbar">
                         <div className="mode-switch" aria-label={tr('语谱类型')}>
                             <button
@@ -3437,7 +3455,7 @@ export default function App({
                             <div className="axis-navigation-space" />
                         </div>
                     </div>
-                </section>
+                </ScrollArea>
 
                 {metricsOpen && (
                     <section
@@ -3515,110 +3533,118 @@ export default function App({
                             </div>
                         </div>
 
-                        <div className="primary-metrics">
-                            <article
-                                className={`selectable-metric pitch ${
-                                    selectedMetric === 'pitch' ? 'selected' : ''
-                                }`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setSelectedMetric('pitch')}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') {
-                                        event.preventDefault();
-                                        setSelectedMetric('pitch');
-                                    }
-                                }}
-                            >
-                                <span className="metric-label pitch-color">{tr('基频F0')}</span>
-                                <strong>{formatNumber(snapshot.pitchHz, 1)}</strong>
-                                <em>Hz</em>
-                                <small>{tr('YIN / 自相关实时估计')}</small>
-                            </article>
-                            <article
-                                className={`selectable-metric intensity ${
-                                    selectedMetric === 'intensity' ? 'selected' : ''
-                                }`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => setSelectedMetric('intensity')}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') {
-                                        event.preventDefault();
-                                        setSelectedMetric('intensity');
-                                    }
-                                }}
-                            >
-                                <span className="metric-label intensity-color">{tr('音强')}</span>
-                                <strong>{formatNumber(snapshot.intensityDbSpl, 1)}</strong>
-                                <em>{splUnitLabel}</em>
-                                <small>{tr('参考声压 20 μPa')}</small>
-                            </article>
-                        </div>
-
-                        <div className="formant-metrics">
-                            {snapshot.formantsHz.map((value, index) => (
+                        <ScrollArea label={tr('声学概览')} className="metrics-scroll">
+                            <div className="primary-metrics">
                                 <article
-                                    key={index}
-                                    className={`selectable-metric formant ${
-                                        selectedMetric === `formant${index + 1}` ? 'selected' : ''
+                                    className={`selectable-metric pitch ${
+                                        selectedMetric === 'pitch' ? 'selected' : ''
                                     }`}
                                     role="button"
                                     tabIndex={0}
-                                    onClick={() =>
-                                        setSelectedMetric(`formant${index + 1}` as MetricSelection)
-                                    }
+                                    onClick={() => setSelectedMetric('pitch')}
                                     onKeyDown={(event) => {
                                         if (event.key === 'Enter' || event.key === ' ') {
                                             event.preventDefault();
-                                            setSelectedMetric(
-                                                `formant${index + 1}` as MetricSelection
-                                            );
+                                            setSelectedMetric('pitch');
                                         }
                                     }}
                                 >
-                                    <span>F{index + 1}</span>
-                                    <strong>{formatNumber(value)}</strong>
+                                    <span className="metric-label pitch-color">{tr('基频F0')}</span>
+                                    <strong>{formatNumber(snapshot.pitchHz, 1)}</strong>
                                     <em>Hz</em>
+                                    <small>{tr('YIN / 自相关实时估计')}</small>
                                 </article>
-                            ))}
-                        </div>
+                                <article
+                                    className={`selectable-metric intensity ${
+                                        selectedMetric === 'intensity' ? 'selected' : ''
+                                    }`}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => setSelectedMetric('intensity')}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            setSelectedMetric('intensity');
+                                        }
+                                    }}
+                                >
+                                    <span className="metric-label intensity-color">
+                                        {tr('音强')}
+                                    </span>
+                                    <strong>{formatNumber(snapshot.intensityDbSpl, 1)}</strong>
+                                    <em>{splUnitLabel}</em>
+                                    <small>{tr('参考声压 20 μPa')}</small>
+                                </article>
+                            </div>
 
-                        <div className="statistics">
-                            <div className="section-label">{tr('当前会话统计')}</div>
-                            <dl>
-                                <div>
-                                    <dt>{tr('平均F0')}</dt>
-                                    <dd>{formatNumber(snapshot.meanPitchHz, 1)} Hz</dd>
-                                </div>
-                                <div>
-                                    <dt>{tr('F0范围')}</dt>
-                                    <dd>
-                                        {formatNumber(snapshot.minPitchHz)}–
-                                        {formatNumber(snapshot.maxPitchHz)} Hz
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt>{tr('有声比例')}</dt>
-                                    <dd>{snapshot.voicedPercent.toFixed(0)}%</dd>
-                                </div>
-                                <div>
-                                    <dt>{tr('平均音强')}</dt>
-                                    <dd>{formatNumber(snapshot.meanIntensityDbSpl, 1)} dB</dd>
-                                </div>
-                            </dl>
-                        </div>
+                            <div className="formant-metrics">
+                                {snapshot.formantsHz.map((value, index) => (
+                                    <article
+                                        key={index}
+                                        className={`selectable-metric formant ${
+                                            selectedMetric === `formant${index + 1}`
+                                                ? 'selected'
+                                                : ''
+                                        }`}
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() =>
+                                            setSelectedMetric(
+                                                `formant${index + 1}` as MetricSelection
+                                            )
+                                        }
+                                        onKeyDown={(event) => {
+                                            if (event.key === 'Enter' || event.key === ' ') {
+                                                event.preventDefault();
+                                                setSelectedMetric(
+                                                    `formant${index + 1}` as MetricSelection
+                                                );
+                                            }
+                                        }}
+                                    >
+                                        <span>F{index + 1}</span>
+                                        <strong>{formatNumber(value)}</strong>
+                                        <em>Hz</em>
+                                    </article>
+                                ))}
+                            </div>
 
-                        <div className="panel-actions">
-                            <button onClick={onClear}>
-                                <ClearAllIcon aria-hidden="true" />
-                                {tr('清空会话')}
-                            </button>
-                            <button onClick={onExport}>
-                                <ImageOutlinedIcon aria-hidden="true" />
-                                {tr('保存当前画面')}
-                            </button>
-                        </div>
+                            <div className="statistics">
+                                <div className="section-label">{tr('当前会话统计')}</div>
+                                <dl>
+                                    <div>
+                                        <dt>{tr('平均F0')}</dt>
+                                        <dd>{formatNumber(snapshot.meanPitchHz, 1)} Hz</dd>
+                                    </div>
+                                    <div>
+                                        <dt>{tr('F0范围')}</dt>
+                                        <dd>
+                                            {formatNumber(snapshot.minPitchHz)}–
+                                            {formatNumber(snapshot.maxPitchHz)} Hz
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt>{tr('有声比例')}</dt>
+                                        <dd>{snapshot.voicedPercent.toFixed(0)}%</dd>
+                                    </div>
+                                    <div>
+                                        <dt>{tr('平均音强')}</dt>
+                                        <dd>{formatNumber(snapshot.meanIntensityDbSpl, 1)} dB</dd>
+                                    </div>
+                                </dl>
+                            </div>
+
+                            <div className="panel-actions">
+                                <button onClick={onClear}>
+                                    <ClearAllIcon aria-hidden="true" />
+                                    {tr('清空会话')}
+                                </button>
+                                <button onClick={onExport}>
+                                    <ImageOutlinedIcon aria-hidden="true" />
+                                    {tr('保存当前画面')}
+                                </button>
+                            </div>
+                        </ScrollArea>
                     </section>
                 )}
             </main>
@@ -3655,7 +3681,12 @@ export default function App({
                     ))}
                 </div>
 
-                <div className="settings-tab-content">
+                <ScrollArea
+                    key={settingsTab}
+                    label={tr('显示设置')}
+                    className="settings-scroll"
+                    contentClassName="settings-tab-content"
+                >
                     {settingsTab === 'spectrogram' && (
                         <>
                             <button
@@ -4509,28 +4540,28 @@ export default function App({
                             </p>
                         </>
                     )}
-                </div>
 
-                <div className="mode-explainer">
-                    <strong>
-                        {tr(
-                            mode === 'broadband'
-                                ? '宽带语谱'
-                                : mode === 'narrowband'
-                                ? '窄带语谱'
-                                : '自定义语谱'
-                        )}
-                    </strong>
-                    <p>
-                        {tr(
-                            mode === 'broadband'
-                                ? '5 ms 有效窗，约 260 Hz 带宽。时间分辨率高，适合观察共振峰运动。'
-                                : mode === 'narrowband'
-                                ? '30 ms 有效窗，约 43 Hz 带宽。频率分辨率高，适合比较 F0 与第一谐波。'
-                                : '自定义窗口长度可在 1–100 ms 之间调节，用于比较时间与频率分辨率。'
-                        )}
-                    </p>
-                </div>
+                    <div className="mode-explainer">
+                        <strong>
+                            {tr(
+                                mode === 'broadband'
+                                    ? '宽带语谱'
+                                    : mode === 'narrowband'
+                                    ? '窄带语谱'
+                                    : '自定义语谱'
+                            )}
+                        </strong>
+                        <p>
+                            {tr(
+                                mode === 'broadband'
+                                    ? '5 ms 有效窗，约 260 Hz 带宽。时间分辨率高，适合观察共振峰运动。'
+                                    : mode === 'narrowband'
+                                    ? '30 ms 有效窗，约 43 Hz 带宽。频率分辨率高，适合比较 F0 与第一谐波。'
+                                    : '自定义窗口长度可在 1–100 ms 之间调节，用于比较时间与频率分辨率。'
+                            )}
+                        </p>
+                    </div>
+                </ScrollArea>
             </aside>
             {analysisTasks.length > 0 && (
                 <aside

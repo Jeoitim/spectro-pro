@@ -8,6 +8,7 @@ import {
     PitchAlgorithm,
     resampleForFormants,
 } from '../src/analysis';
+import { assessRecording, stages } from '../src/recording-quality';
 import { translate } from '../src/i18n';
 import { frequencyToScale, scaleToFrequency } from '../src/math-util';
 import { detectPulseTimes } from '../src/pulse-analysis';
@@ -36,7 +37,7 @@ const DEFAULT_OPTIONS: AnalysisOptions = {
 };
 
 function assertNear(name: string, actual: number | null, expected: number, tolerance: number) {
-    if (actual === null || Math.abs(actual - expected) > tolerance) {
+    if (actual === null || !Number.isFinite(actual) || Math.abs(actual - expected) > tolerance) {
         throw new Error(`${name}: expected ${expected} ± ${tolerance}, received ${actual}`);
     }
 }
@@ -465,6 +466,40 @@ function testLocalization() {
     }
 }
 
+function testRecordingQuality() {
+    const rate = 48000;
+    const samples = stages.map(({ duration }) => new Float32Array(duration * rate));
+    const silent = assessRecording(samples, rate);
+    if (silent.snr !== null || silent.mains || silent.gated !== null || silent.highShare !== null) {
+        throw new Error('Digital silence should not yield a quality estimate');
+    }
+    const [quiet, vowel, ramp, hiss, alternating] = samples;
+    const tone = (hz: number, i: number) => Math.sin((2 * Math.PI * hz * i) / rate);
+    quiet.forEach((_, i) => (quiet[i] = 0.001 * tone(50, i)));
+    vowel.forEach((_, i) => (vowel[i] = 0.1 * tone(200, i)));
+    ramp.forEach((_, i) => (ramp[i] = (i < rate ? 0.01 : 0.1) * tone(200, i)));
+    hiss.forEach((_, i) => (hiss[i] = 0.1 * tone(6000, i)));
+    alternating.forEach((_, i) => {
+        if (Math.floor(i / (rate * 2)) % 2 === 0) alternating[i] = 0.1 * tone(200, i);
+    });
+    alternating[0] = -1;
+    const report = assessRecording(samples, rate);
+    assertNear('Background RMS', report.noise, -63.01, 0.01);
+    assertNear('Voice SNR', report.snr, 40, 0.01);
+    assertNear('Peak', report.peak, 0, 0);
+    assertNear('Clipped samples', report.clipping, 100 / (33 * rate), 1e-10);
+    assertNear('Steady pitch spread', report.pitchSpread, 0, 0.1);
+    assertNear('Crescendo', report.rampChange, 20, 0.01);
+    assertNear('High-frequency energy', report.highShare, 100, 0.01);
+    const { db, binHz } = report.background;
+    const power = db.reduce((sum, value) => sum + 10 ** (value / 10) * binHz, 0);
+    assertNear('Integrated PSD', 10 * Math.log10(power), report.noise, 0.01);
+    if (report.mains !== 50 || !report.gated || !Number.isFinite(power)) {
+        throw new Error('Expected mains peak and silent pauses');
+    }
+}
+
+testRecordingQuality();
 testPitch('yin');
 testPitch('autocorrelation');
 testPitchSynchronousPulses();
