@@ -217,6 +217,7 @@ select:focus-visible {
 
 .brand-mark {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     gap: 3px;
@@ -235,18 +236,19 @@ select:focus-visible {
     box-shadow: 0 0 6px #2588ff;
 }
 
+/* Scale the bars relative to the desktop mark's 37px inner height. */
 .brand-mark i:nth-child(1),
 .brand-mark i:nth-child(5) {
-    height: 9px;
+    height: calc(100% * 9 / 37);
 }
 
 .brand-mark i:nth-child(2),
 .brand-mark i:nth-child(4) {
-    height: 20px;
+    height: calc(100% * 20 / 37);
 }
 
 .brand-mark i:nth-child(3) {
-    height: 29px;
+    height: calc(100% * 29 / 37);
 }
 
 .source-status {
@@ -3262,6 +3264,8 @@ html[lang='en'] .settings-tabs button {
     .brand-mark {
         width: 28px;
         height: 28px;
+        gap: 2px;
+        overflow: hidden;
         border-radius: 8px;
     }
 
