@@ -11,8 +11,9 @@ import {
 } from '../src/analysis';
 import { assessRecording, stages } from '../src/recording-quality';
 import { translate } from '../src/i18n';
-import { frequencyToScale, scaleToFrequency } from '../src/math-util';
+import { Circular2DBuffer, frequencyToScale, scaleToFrequency } from '../src/math-util';
 import { detectPulseTimes } from '../src/pulse-analysis';
+import { displayWeights, SpectrogramPeaks } from '../src/spectrogram-display';
 import { generateSpectrogram, Scale, SpectrogramWindowFunction } from '../src/spectrogram';
 import {
     amplitudeToDbfs,
@@ -333,38 +334,46 @@ function testFormants() {
 }
 
 function testSpectrogramDisplayPreEmphasis() {
+    // The FFT cache should not bake in a second pre-emphasis filter.
     const peakForTone = (frequencyHz: number) => {
-        const samples = syntheticTone(frequencyHz, 0.05, 0.02);
-        const result = generateSpectrogram(samples, 0, samples.length, {
-            windowSize: 240,
-            fftSize: 1024,
-            windowStepSize: 240,
+        const samples = syntheticTone(frequencyHz, 0.05, 0.1);
+        const { spectrogram } = generateSpectrogram(samples, 0, samples.length, {
+            windowSize: 4096,
+            fftSize: 4096,
+            windowStepSize: 4096,
             sampleRate: SAMPLE_RATE,
-            scaleSize: 512,
+            windowFunction: 'rectangular',
         });
-        let peak = 0;
-        for (let i = 0; i < result.spectrogram.length; i += 1) {
-            peak = Math.max(peak, result.spectrogram[i]);
-        }
-        return peak;
+        return Math.max(...spectrogram);
     };
-    const lowPeak = peakForTone(250);
-    const highPeak = peakForTone(2000);
-    if (highPeak <= lowPeak * 3) {
-        throw new Error(
-            `spectrogram pre-emphasis: expected upper frequencies to be clearer; received ${lowPeak} and ${highPeak}`
-        );
-    }
-    const defaultSensitivity = 10 ** (2 + 0.42 * 2);
-    const defaultContrast = 10 ** (0.5 + 0.32 * 3) - 1;
-    const lowDisplayIntensity =
-        Math.log(1 + Math.min(1, lowPeak * defaultSensitivity) * defaultContrast) /
-        Math.log(1 + defaultContrast);
-    if (lowDisplayIntensity < 0.15) {
-        throw new Error(
-            `spectrogram display mapping: expected visible low-frequency energy; received ${lowDisplayIntensity}`
-        );
-    }
+    assertNear('unweighted FFT', peakForTone(375), peakForTone(3000), 1e-6);
+    const weights = displayWeights(5, 2000, 6);
+    assertNear('pre-emphasis at 500 Hz', 20 * Math.log10(weights[1]), -6, 1e-5);
+    assertNear('pre-emphasis at 1 kHz', weights[2], 1, 0);
+    assertNear('pre-emphasis at 2 kHz', 20 * Math.log10(weights[4]), 6, 1e-5);
+    assertNear('DC with emphasis', weights[0], 0, 0);
+    assertNear('DC without emphasis', displayWeights(5, 2000, 0)[0], 1, 0);
+
+    const buffer = new Circular2DBuffer(Float32Array, 5, 3, 1);
+    const peaks = new SpectrogramPeaks();
+    const update = (slope = 0, maxHz = 2000) => peaks.update(buffer, 2, 2000, 0, maxHz, slope);
+    buffer.enqueue(new Float32Array([0, 8, 0, 0, 0, 4, 0, 0, 0, 0, 1, 0, 0, 0, 2]));
+    update();
+    assertNear('packed peak texture length', peaks.values.length, 6, 0);
+    assertNear('silent frame', peaks.values[2], 0, 0);
+    assertNear('whole viewport', peaks.visiblePeak(1, 0, 0, 1), 8, 0);
+    assertNear('zoomed viewport', peaks.visiblePeak(4, 0, 0, 1), 2, 0);
+    assertNear('panned viewport', peaks.visiblePeak(4, 0.7, 0, 1), 8, 0);
+    buffer.enqueue(new Float32Array([0, 1, 0]));
+    update();
+    assertNear('wrapped live peak', peaks.visiblePeak(1, 0, 0, 0.9), 4, 0);
+    update(6);
+    assertNear('weighted peak', peaks.visiblePeak(1, 0, 0, 1), 4 * weights[4], 1e-5);
+    update(6, 1000);
+    assertNear('exclude out-of-band peak', peaks.visiblePeak(1, 0, 0, 1), 1, 0);
+    buffer.clear();
+    update();
+    assertNear('empty spectrum', peaks.visiblePeak(1, 0, 0, 1), 0, 0);
 }
 
 function testFrequencyScales() {

@@ -143,8 +143,8 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
         onRenderFromFile,
     }: SettingsContainerProps) => {
         const { current: defaultParameters } = useRef({
-            sensitivity: 0.5,
-            contrast: 0.5,
+            gainDb: 0,
+            dynamicRangeDb: 70,
             zoom: 4,
             minFrequency: 10,
             maxFrequency: 12000,
@@ -164,8 +164,8 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
         const fileRef = useRef<HTMLInputElement | null>(null);
 
         const [playState, setPlayState] = useState<PlayState>('stopped');
-        const [SensitivitySlider, setSensitivity] = useMemo(generateLabelledSlider, []);
-        const [ContrastSlider, setContrast] = useMemo(generateLabelledSlider, []);
+        const [GainDbSlider, setGainDb] = useMemo(generateLabelledSlider, []);
+        const [DynamicRangeDbSlider, setDynamicRangeDb] = useMemo(generateLabelledSlider, []);
         const [ZoomSlider, setZoom] = useMemo(generateLabelledSlider, []);
         const [MinFrequencySlider, setMinFrequency] = useMemo(generateLabelledSlider, []);
         const [MaxFrequencySlider, setMaxFrequency] = useMemo(generateLabelledSlider, []);
@@ -209,23 +209,21 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
             onStop();
             setPlayState('stopped');
         }, [setPlayState]);
-        const onSensitivityChange = useCallback(
+        const onGainDbChange = useCallback(
             (value: number) => {
-                defaultParameters.sensitivity = value;
-                const scaledValue = 10 ** (value * 3) - 1;
-                onRenderParametersUpdate({ sensitivity: scaledValue });
-                setSensitivity(formatPercentage(value));
+                defaultParameters.gainDb = value;
+                onRenderParametersUpdate({ gainDb: value });
+                setGainDb(value + ' dB');
             },
-            [onRenderParametersUpdate, setSensitivity]
+            [onRenderParametersUpdate, setGainDb]
         );
-        const onContrastChange = useCallback(
+        const onDynamicRangeDbChange = useCallback(
             (value: number) => {
-                defaultParameters.contrast = value;
-                const scaledValue = 10 ** (value * 6) - 1;
-                onRenderParametersUpdate({ contrast: scaledValue });
-                setContrast(formatPercentage(value));
+                defaultParameters.dynamicRangeDb = value;
+                onRenderParametersUpdate({ dynamicRangeDb: value });
+                setDynamicRangeDb(value + ' dB');
             },
-            [onRenderParametersUpdate, setSensitivity]
+            [onRenderParametersUpdate, setDynamicRangeDb]
         );
         const onZoomChange = useCallback(
             (value: number) => {
@@ -233,7 +231,7 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
                 onRenderParametersUpdate({ zoom: value });
                 setZoom(formatPercentage(value));
             },
-            [onRenderParametersUpdate, setSensitivity]
+            [onRenderParametersUpdate, setZoom]
         );
         const onMinFreqChange = useCallback(
             (value: number) => {
@@ -242,7 +240,7 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
                 onRenderParametersUpdate({ minFrequencyHz: hz });
                 setMinFrequency(formatHz(hz));
             },
-            [onRenderParametersUpdate, setSensitivity]
+            [onRenderParametersUpdate, setMinFrequency]
         );
         const onMaxFreqChange = useCallback(
             (value: number) => {
@@ -251,7 +249,7 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
                 onRenderParametersUpdate({ maxFrequencyHz: hz });
                 setMaxFrequency(formatHz(hz));
             },
-            [onRenderParametersUpdate, setSensitivity]
+            [onRenderParametersUpdate, setMaxFrequency]
         );
         const onScaleChange = useCallback(
             (event: ChangeEvent<{ name?: string | undefined; value: unknown }>) => {
@@ -281,8 +279,8 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
 
         // Update all parameters on mount
         useEffect(() => {
-            onSensitivityChange(defaultParameters.sensitivity);
-            onContrastChange(defaultParameters.contrast);
+            onGainDbChange(defaultParameters.gainDb);
+            onDynamicRangeDbChange(defaultParameters.dynamicRangeDb);
             onZoomChange(defaultParameters.zoom);
             onMinFreqChange(hzToMel(defaultParameters.minFrequency));
             onMaxFreqChange(hzToMel(defaultParameters.maxFrequency));
@@ -348,23 +346,23 @@ function generateSettingsContainer(): [SettingsContainer, (playState: PlayState)
 
                 <Divider className={classes.divider} />
 
-                <SensitivitySlider
-                    nameLabelId="sensitivity-slider-label"
-                    nameLabel="Sensitivity"
-                    min={0}
-                    max={1}
-                    step={0.001}
-                    defaultValue={defaultParameters.sensitivity}
-                    onChange={onSensitivityChange}
+                <GainDbSlider
+                    nameLabelId="gainDb-slider-label"
+                    nameLabel="Display gain"
+                    min={-30}
+                    max={30}
+                    step={1}
+                    defaultValue={defaultParameters.gainDb}
+                    onChange={onGainDbChange}
                 />
-                <ContrastSlider
-                    nameLabelId="contrast-slider-label"
-                    nameLabel="Contrast"
-                    min={0}
-                    max={1}
-                    step={0.001}
-                    defaultValue={defaultParameters.contrast}
-                    onChange={onContrastChange}
+                <DynamicRangeDbSlider
+                    nameLabelId="dynamicRangeDb-slider-label"
+                    nameLabel="Dynamic range"
+                    min={40}
+                    max={100}
+                    step={1}
+                    defaultValue={defaultParameters.dynamicRangeDb}
+                    onChange={onDynamicRangeDbChange}
                 />
                 <ZoomSlider
                     nameLabelId="zoom-slider-label"

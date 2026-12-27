@@ -3,10 +3,13 @@ import { Circular2DBuffer, frequencyToScale, lerp, scaleToFrequency } from './ma
 import FragmentShader from './shaders/fragment.glsl';
 import VertexShader from './shaders/vertex.glsl';
 import { Scale } from './spectrogram';
+import {
+    DEFAULT_SPECTROGRAM_DISPLAY,
+    SpectrogramDisplay,
+    SpectrogramPeaks,
+} from './spectrogram-display';
 
-export interface RenderParameters {
-    contrast: number;
-    sensitivity: number;
+export interface RenderParameters extends SpectrogramDisplay {
     zoom: number;
     timeOffset: number;
     minFrequencyHz: number;
@@ -77,9 +80,11 @@ export class SpectrogramGPURenderer {
 
     private currentScaleRange: [number, number] = [0, 0];
 
-    private currentContrast: number = 25;
+    private readonly framePeaks = new SpectrogramPeaks();
 
-    private currentSensitivity: number = 25;
+    private readonly peakTexture: WebGLTexture;
+
+    private buffer?: Circular2DBuffer<Float32Array>;
 
     private currentZoom: number = 4;
 
@@ -104,8 +109,9 @@ export class SpectrogramGPURenderer {
         spectrogramDataStartUniform: WebGLUniformLocation;
         spectrogramDataEndUniform: WebGLUniformLocation;
         scaleRangeUniform: WebGLUniformLocation;
-        contrastUniform: WebGLUniformLocation;
-        sensitivityUniform: WebGLUniformLocation;
+        peaksUniform: WebGLUniformLocation;
+        displayUniform: WebGLUniformLocation;
+        referenceUniform: WebGLUniformLocation;
         zoomUniform: WebGLUniformLocation;
         timeOffsetUniform: WebGLUniformLocation;
     };
@@ -169,13 +175,17 @@ export class SpectrogramGPURenderer {
                 program,
                 FragmentShader.uniforms.uScaleRange.variableName
             ),
-            contrastUniform: this.getUniformLocation(
+            peaksUniform: this.getUniformLocation(
                 program,
-                FragmentShader.uniforms.uContrast.variableName
+                FragmentShader.uniforms.uPeaks.variableName
             ),
-            sensitivityUniform: this.getUniformLocation(
+            displayUniform: this.getUniformLocation(
                 program,
-                FragmentShader.uniforms.uSensitivity.variableName
+                FragmentShader.uniforms.uDisplay.variableName
+            ),
+            referenceUniform: this.getUniformLocation(
+                program,
+                FragmentShader.uniforms.uReference.variableName
             ),
             zoomUniform: this.getUniformLocation(
                 program,
@@ -201,6 +211,7 @@ export class SpectrogramGPURenderer {
             spectrogramWidth
         );
 
+        this.peakTexture = this.createSpectrogramTexture(1, 1);
         this.updateParameters({});
     }
 
@@ -258,21 +269,6 @@ export class SpectrogramGPURenderer {
             stepTowards(this.currentScaleRange[0], this.scaleRange[0], LERP_AMOUNT),
             stepTowards(this.currentScaleRange[1], this.scaleRange[1], LERP_AMOUNT),
         ];
-        this.currentContrast = stepTowards(
-            this.currentContrast,
-            this.parameters!.contrast,
-            LERP_AMOUNT
-        );
-        // Don't interpolate the contrast when it gets close toe 0 to avoid numerical instability in
-        // the shader
-        if (this.currentContrast < 0.05) {
-            this.currentContrast = 0.0;
-        }
-        this.currentSensitivity = stepTowards(
-            this.currentSensitivity,
-            this.parameters!.sensitivity,
-            LERP_AMOUNT
-        );
         this.currentZoom = stepTowards(this.currentZoom, this.parameters!.zoom, LERP_AMOUNT);
         this.currentTimeOffset = stepTowards(
             this.currentTimeOffset,
@@ -280,8 +276,7 @@ export class SpectrogramGPURenderer {
             LERP_AMOUNT
         );
         this.ctx.uniform2fv(this.program.scaleRangeUniform, this.currentScaleRange);
-        this.ctx.uniform1f(this.program.contrastUniform, this.currentContrast);
-        this.ctx.uniform1f(this.program.sensitivityUniform, this.currentSensitivity);
+        this.updateDisplayUniforms();
         this.ctx.uniform1f(
             this.program.zoomUniform,
             this.resizeHandlerZoomOverride * this.currentZoom
@@ -305,11 +300,55 @@ export class SpectrogramGPURenderer {
         this.dirty =
             Math.abs(this.currentScaleRange[0] - this.scaleRange[0]) > 1e-9 ||
             Math.abs(this.currentScaleRange[1] - this.scaleRange[1]) > 1e-9 ||
-            Math.abs(this.currentContrast - this.parameters!.contrast) > 1e-9 ||
-            Math.abs(this.currentSensitivity - this.parameters!.sensitivity) > 1e-9 ||
             Math.abs(this.currentZoom - this.parameters!.zoom) > 1e-9 ||
             Math.abs(this.currentTimeOffset - this.parameters!.timeOffset) > 1e-9;
         return true;
+    }
+
+    private updateDisplayUniforms() {
+        const p = this.parameters!;
+        const gl = this.ctx;
+        const peakHz = (p.sampleRate * (p.windowSize - 2)) / (2 * p.windowSize);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, this.peakTexture);
+        gl.uniform1i(this.program.peaksUniform, 3);
+        if (
+            this.buffer &&
+            this.framePeaks.update(
+                this.buffer,
+                this.framesPerRow,
+                peakHz,
+                p.minFrequencyHz,
+                p.maxFrequencyHz,
+                p.preEmphasisDbPerOctave
+            )
+        ) {
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                gl.LUMINANCE,
+                this.framesPerRow,
+                this.framePeaks.values.length / this.framesPerRow,
+                0,
+                gl.LUMINANCE,
+                gl.FLOAT,
+                this.framePeaks.values
+            );
+        }
+        const peak = this.framePeaks.visiblePeak(
+            this.resizeHandlerZoomOverride * this.currentZoom,
+            this.currentTimeOffset,
+            p.spectrogramDataStart,
+            p.spectrogramDataEnd
+        );
+        gl.uniform2f(this.program.referenceUniform, peak, peakHz);
+        gl.uniform4f(
+            this.program.displayUniform,
+            p.gainDb,
+            p.dynamicRangeDb,
+            p.preEmphasisDbPerOctave,
+            p.dynamicCompression
+        );
     }
 
     public resizeCanvas(width: number, height: number) {
@@ -332,8 +371,20 @@ export class SpectrogramGPURenderer {
 
     public updateParameters(parameters: Partial<RenderParameters>) {
         const newParameters: RenderParameters = {
-            contrast: merge(parameters.contrast, this.parameters?.contrast, 25),
-            sensitivity: merge(parameters.sensitivity, this.parameters?.sensitivity, 25),
+            gainDb:
+                parameters.gainDb ?? this.parameters?.gainDb ?? DEFAULT_SPECTROGRAM_DISPLAY.gainDb,
+            dynamicRangeDb:
+                parameters.dynamicRangeDb ??
+                this.parameters?.dynamicRangeDb ??
+                DEFAULT_SPECTROGRAM_DISPLAY.dynamicRangeDb,
+            preEmphasisDbPerOctave:
+                parameters.preEmphasisDbPerOctave ??
+                this.parameters?.preEmphasisDbPerOctave ??
+                DEFAULT_SPECTROGRAM_DISPLAY.preEmphasisDbPerOctave,
+            dynamicCompression:
+                parameters.dynamicCompression ??
+                this.parameters?.dynamicCompression ??
+                DEFAULT_SPECTROGRAM_DISPLAY.dynamicCompression,
             zoom: merge(parameters.zoom, this.parameters?.zoom, 4),
             timeOffset: merge(parameters.timeOffset, this.parameters?.timeOffset, 0),
             minFrequencyHz: merge(parameters.minFrequencyHz, this.parameters?.minFrequencyHz, 10),
@@ -408,6 +459,7 @@ export class SpectrogramGPURenderer {
         circular2dQueue: Circular2DBuffer<Float32Array>,
         forceFullRender: boolean = false
     ) {
+        this.buffer = circular2dQueue;
         const previousStart = this.lastSpectrogramStart;
         const previousLength = this.lastSpectrogramLength;
         this.ctx.bindTexture(this.ctx.TEXTURE_2D, this.spectrogramTexture);

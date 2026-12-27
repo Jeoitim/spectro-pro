@@ -77,6 +77,7 @@ import { GLASS_AURORA_GRADIENT, GRADIENTS } from '../color-util';
 import { getActiveLocale, Locale, setActiveLocale, translate } from '../i18n';
 import { frequencyToScale } from '../math-util';
 import { Scale, SpectrogramWindowFunction } from '../spectrogram';
+import { DEFAULT_SPECTROGRAM_DISPLAY, SpectrogramDisplay } from '../spectrogram-display';
 import { RenderParameters } from '../spectrogram-render';
 import {
     WAVEFORM_THEMES,
@@ -113,6 +114,13 @@ type MetricSelection =
 type UiTheme = 'dark' | 'light';
 type SourceProfileMode = 'live' | 'file';
 
+const spectrogramControls = [
+    ['gainDb', '显示增益', -30, 30, 1, ' dB'],
+    ['dynamicRangeDb', '动态范围', 40, 100, 1, ' dB'],
+    ['preEmphasisDbPerOctave', '预加重', 0, 12, 0.5, ' dB/oct'],
+    ['dynamicCompression', '动态压缩', 0, 1, 0.01, ''],
+] as const;
+
 interface SourceSettingsProfile {
     mode: SpectrogramMode;
     pitchAlgorithm: PitchAlgorithm;
@@ -125,8 +133,7 @@ interface SourceSettingsProfile {
     waveformLineWidth: number;
     waveformZeroLine: boolean;
     waveformPulses: boolean;
-    sensitivity: number;
-    contrast: number;
+    spectrogramDisplay: SpectrogramDisplay;
     minFrequency: number;
     maxFrequency: number;
     broadbandScale: Scale;
@@ -398,8 +405,7 @@ interface SavedSettings {
     waveformZeroLine: boolean;
     waveformPulses: boolean;
     uiTheme: UiTheme;
-    sensitivity: number;
-    contrast: number;
+    spectrogramDisplay: SpectrogramDisplay;
     zoom: number;
     minFrequency: number;
     maxFrequency: number;
@@ -656,8 +662,10 @@ export default function App({
     const [metricsOpen, setMetricsOpen] = useState(false);
     const [metricsCollapsed, setMetricsCollapsed] = useState(false);
     const [selectedMetric, setSelectedMetric] = useState<MetricSelection>('pitch');
-    const [sensitivity, setSensitivity] = useState(saved.sensitivity ?? 0.42);
-    const [contrast, setContrast] = useState(saved.contrast ?? 0.32);
+    // Legacy percentages have no equivalent dB reference.
+    const [spectrogramDisplay, setSpectrogramDisplay] = useState(
+        saved.spectrogramDisplay ?? DEFAULT_SPECTROGRAM_DISPLAY
+    );
     const [zoom, setZoom] = useState(saved.zoom ?? 1);
     const [minFrequency, setMinFrequency] = useState(saved.minFrequency ?? 0);
     const [maxFrequency, setMaxFrequency] = useState(saved.maxFrequency ?? 5500);
@@ -1072,8 +1080,7 @@ export default function App({
         waveformLineWidth,
         waveformZeroLine,
         waveformPulses,
-        sensitivity,
-        contrast,
+        spectrogramDisplay,
         minFrequency,
         maxFrequency,
         broadbandScale,
@@ -1127,8 +1134,7 @@ export default function App({
             setWaveformLineWidth(profile.waveformLineWidth);
             setWaveformZeroLine(profile.waveformZeroLine);
             setWaveformPulses(profile.waveformPulses);
-            setSensitivity(profile.sensitivity);
-            setContrast(profile.contrast);
+            setSpectrogramDisplay(profile.spectrogramDisplay ?? DEFAULT_SPECTROGRAM_DISPLAY);
             setMinFrequency(profile.minFrequency);
             setMaxFrequency(profile.maxFrequency);
             setBroadbandScale(profile.broadbandScale);
@@ -1375,8 +1381,7 @@ export default function App({
             waveformZeroLine,
             waveformPulses,
             uiTheme,
-            sensitivity,
-            contrast,
+            spectrogramDisplay,
             zoom,
             minFrequency,
             maxFrequency,
@@ -1439,8 +1444,7 @@ export default function App({
         waveformZeroLine,
         waveformPulses,
         uiTheme,
-        sensitivity,
-        contrast,
+        spectrogramDisplay,
         zoom,
         minFrequency,
         maxFrequency,
@@ -1599,22 +1603,13 @@ export default function App({
     const selectedGradient = plotGradients.find((item) => item.name === gradientName);
     useEffect(() => {
         onDisplayChange({
-            sensitivity: 10 ** (2 + sensitivity * 2),
-            contrast: 10 ** (0.5 + contrast * 3) - 1,
+            ...spectrogramDisplay,
             minFrequencyHz: minFrequency,
             maxFrequencyHz: maxFrequency,
             scale,
             gradient: selectedGradient?.gradient,
         });
-    }, [
-        sensitivity,
-        contrast,
-        minFrequency,
-        maxFrequency,
-        scale,
-        selectedGradient,
-        onDisplayChange,
-    ]);
+    }, [spectrogramDisplay, minFrequency, maxFrequency, scale, selectedGradient, onDisplayChange]);
 
     useEffect(() => {
         if (zoomInitializedRef.current) {
@@ -2142,8 +2137,7 @@ export default function App({
     const resetSettingsTab = useCallback(
         (tab: SettingsTab) => {
             if (tab === 'spectrogram') {
-                setSensitivity(0.42);
-                setContrast(0.32);
+                setSpectrogramDisplay(DEFAULT_SPECTROGRAM_DISPLAY);
                 setCursorTooltipVisible(true);
                 setMinFrequency(0);
                 setMaxFrequency(5500);
@@ -3881,32 +3875,41 @@ export default function App({
                                     }
                                 />
                             </label>
-                            <label className="setting">
-                                <span>
-                                    {tr('显示增益')} <em>{Math.round(sensitivity * 100)}%</em>
-                                </span>
-                                <input
-                                    type="range"
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    value={sensitivity}
-                                    onChange={(event) => setSensitivity(Number(event.target.value))}
-                                />
-                            </label>
-                            <label className="setting">
-                                <span>
-                                    {tr('层次对比')} <em>{Math.round(contrast * 100)}%</em>
-                                </span>
-                                <input
-                                    type="range"
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    value={contrast}
-                                    onChange={(event) => setContrast(Number(event.target.value))}
-                                />
-                            </label>
+                            {spectrogramControls.map(([key, label, min, max, step, unit]) => {
+                                const value = spectrogramDisplay[key];
+                                const formatted =
+                                    (key === 'gainDb' && value > 0 ? '+' : '') +
+                                    (key === 'dynamicCompression' ? value.toFixed(2) : value) +
+                                    unit;
+                                return (
+                                    <label className="setting" key={key}>
+                                        <span>
+                                            {tr(label)} <em>{formatted}</em>
+                                        </span>
+                                        <input
+                                            type="range"
+                                            aria-label={tr(label)}
+                                            aria-valuetext={formatted}
+                                            min={min}
+                                            max={max}
+                                            step={step}
+                                            value={value}
+                                            onChange={(event) => {
+                                                const next = event.target.valueAsNumber;
+                                                setSpectrogramDisplay((current) => ({
+                                                    ...current,
+                                                    [key]: next,
+                                                }));
+                                            }}
+                                        />
+                                    </label>
+                                );
+                            })}
+                            <p className="setting-help">
+                                {tr(
+                                    '以可见区域的峰值为参考。增大动态范围可显示更弱的信号。预加重以 1 kHz 为基准。动态压缩为 0 时关闭，为 1 时将每个非静音帧的峰值对齐。'
+                                )}
+                            </p>
                             <label className="setting">
                                 <span>
                                     {tr('显示频率上限')} <em>{maxFrequency} Hz</em>
@@ -3989,7 +3992,7 @@ export default function App({
                             <p className="setting-help">
                                 {tr(
                                     mode === 'broadband'
-                                        ? '专业语音建议：宽带使用 5 ms、频率上限 5000–5500 Hz。默认显示增益与层次对比已按语音共振峰优化；若录音噪声较大，可继续降低层次对比。'
+                                        ? '专业语音建议：宽带使用 5 ms、频率上限 5000–5500 Hz。若背景噪声过于明显，可调小动态范围。'
                                         : mode === 'narrowband'
                                         ? '专业语音建议：窄带使用 30 ms，适合分辨基频与谐波；需要观察共振峰运动时请切换宽带。'
                                         : '自定义语音建议：较短窗口突出时间变化与共振峰，较长窗口突出基频与谐波；可从 15 ms 开始按目标调节。'

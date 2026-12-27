@@ -38,7 +38,6 @@ interface SpectrogramFramePlan {
     upperBins: Uint32Array;
     binFractions: Float32Array;
     normalization: number;
-    preEmphasis: number;
 }
 
 function createFramePlan(
@@ -107,7 +106,6 @@ function createFramePlan(
         upperBins,
         binFractions,
         normalization: 1 / Math.sqrt(fftSize),
-        preEmphasis: Math.exp((-2 * Math.PI * 50) / sampleRate),
     };
 }
 
@@ -150,26 +148,12 @@ function transformFrame(plan: SpectrogramFramePlan, input: Float32Array) {
 
 function generateSpectrogramForSingleFrame(
     windowSamples: Float32Array,
-    effectiveWindowSize: number,
     resultBuffer: Float32Array,
     resultBufferIndex: number,
     scaleSize: number,
     plan: SpectrogramFramePlan
 ) {
-    // The effective analysis window can be shorter than the power-of-two FFT.
-    // Zero padding preserves the requested Praat-style time window while keeping
-    // jsfft on a fast radix-2 size.
-    const padding = Math.floor((windowSamples.length - effectiveWindowSize) / 2);
-    const firstSample = padding;
-    const lastSample = padding + effectiveWindowSize - 1;
-    // Praat-style +6 dB/octave display pre-emphasis flattens the natural spectral
-    // slope of speech so upper formants remain visible without saturating F1.
-    for (let i = lastSample; i > firstSample; i -= 1) {
-        windowSamples[i] -= plan.preEmphasis * windowSamples[i - 1];
-    }
-    if (effectiveWindowSize > 0) {
-        windowSamples[firstSample] *= 1 - plan.preEmphasis;
-    }
+    // Cache unweighted amplitudes. Display pre-emphasis is adjustable without a new FFT.
     for (let i = 0; i < windowSamples.length; i += 1) {
         windowSamples[i] *= plan.windowWeights[i];
     }
@@ -266,14 +250,7 @@ export function generateSpectrogram(
             }
         }
 
-        generateSpectrogramForSingleFrame(
-            windowSamples,
-            windowSize,
-            result,
-            windowIdx,
-            scaleSize,
-            framePlan
-        );
+        generateSpectrogramForSingleFrame(windowSamples, result, windowIdx, scaleSize, framePlan);
     }
 
     return {

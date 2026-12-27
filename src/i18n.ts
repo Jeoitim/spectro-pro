@@ -342,15 +342,19 @@ const ENGLISH: { [key: string]: string } = {
         'Show time, frequency, and acoustic readings beside the spectrogram pointer',
     选择自定义模式后可调节窗口长度: 'Select Custom mode to adjust the window length.',
     窗口形状: 'Window shape',
-    层次对比: 'Layer contrast',
+    动态范围: 'Dynamic range',
+    预加重: 'Pre-emphasis',
+    动态压缩: 'Dynamic compression',
+    '以可见区域的峰值为参考。增大动态范围可显示更弱的信号。预加重以 1 kHz 为基准。动态压缩为 0 时关闭，为 1 时将每个非静音帧的峰值对齐。':
+        'Levels are relative to the visible peak. A wider range reveals weaker signals. Pre-emphasis is relative to 1 kHz. Compression is off at 0 and aligns all non-silent frame peaks at 1.',
     显示频率上限: 'Display frequency ceiling',
     显示频率下限: 'Display frequency floor',
     频率刻度: 'Frequency scale',
     线性: 'Linear',
     对数: 'Logarithmic',
     颜色主题: 'Color theme',
-    '专业语音建议：宽带使用 5 ms、频率上限 5000–5500 Hz。默认显示增益与层次对比已按语音共振峰优化；若录音噪声较大，可继续降低层次对比。':
-        'Speech tip: use a 5 ms broadband window and a 5000–5500 Hz ceiling. The default gain and contrast are tuned for speech formants; lower contrast further for noisy recordings.',
+    '专业语音建议：宽带使用 5 ms、频率上限 5000–5500 Hz。若背景噪声过于明显，可调小动态范围。':
+        'Speech tip: use a 5 ms broadband window and a 5000–5500 Hz ceiling. Reduce the dynamic range if background noise is too prominent.',
     '专业语音建议：窄带使用 30 ms，适合分辨基频与谐波；需要观察共振峰运动时请切换宽带。':
         'Speech tip: use a 30 ms narrowband window to resolve pitch and harmonics. Switch to Broadband to inspect formant movement.',
     '自定义语音建议：较短窗口突出时间变化与共振峰，较长窗口突出基频与谐波；可从 15 ms 开始按目标调节。':

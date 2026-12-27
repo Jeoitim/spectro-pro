@@ -30,7 +30,7 @@ flowchart LR
     H --> L
     I --> L
     J --> M[Waveform pulse markers]
-    K --> N[Frequency mapping + sensitivity/contrast + color ramp]
+    K --> N[Frequency mapping + relative dB mapping + color ramp]
     L --> O[Waveform, spectrogram, and tracks]
     N --> O
     M --> O
@@ -76,17 +76,9 @@ Each frame is timestamped at its center rather than its left edge. Live formant 
 
 ### 3.1 Pre-emphasis and windows
 
-The spectrogram display path uses the same form of 6 dB/octave pre-emphasis described by Praat:
+The FFT cache stores amplitudes without pre-emphasis. Following [Praat's advanced spectrogram settings](https://praat.org/manual/Advanced_spectrogram_settings___.html), display pre-emphasis uses a 1 kHz reference and defaults to 6 dB per octave. This does not affect F0, intensity, or the separate pre-emphasis used by formant analysis.
 
-```text
-a = exp(-2π × 50 / fs)
-y[0] = (1 - a) × x[0]
-y[n] = x[n] - a × x[n - 1]       n > 0
-```
-
-The fixed 50 Hz starting frequency reduces the natural low-frequency slope of speech so that higher formants remain visible. It affects only the spectrogram. F0 and intensity use the input without pre-emphasis, while formants apply a separate whole-sound pre-emphasis pass.
-
-The effective samples are then multiplied by a selected window. For length `N`, index `i=0...N-1`, and normalized centered position `u=(i-(N-1)/2)/((N-1)/2)`, the implementation offers:
+Before the FFT, the effective samples are multiplied by a selected window. For length `N`, index `i=0...N-1`, and normalized centered position `u=(i-(N-1)/2)/((N-1)/2)`, the implementation offers:
 
 ```text
 Rectangular: w(i) = 1
@@ -373,12 +365,12 @@ These points are visual aids on the waveform. They do not replace complete pulse
 
 Floating-point spectrogram amplitudes are stored in a single-channel GPU texture. On the CPU, a fixed-size `Circular2DBuffer` appends new columns and overwrites the oldest columns when full. The GPU receives only new regions through `texSubImage2D`. The fragment shader accepts the circular start, length, time offset, and zoom, then maps circular coordinates back into texture space with `mod(...,1.0)`.
 
-Every display pixel applies:
+Display gain G spans −30 to +30 dB (default 0), range R spans 40 to 100 dB (default 70), and slope S spans 0 to 12 dB/oct. Compression C runs from 0 (off, default) to 1 (align all non-silent frame peaks). P is each frame’s peak in the displayed band after emphasis. M is the maximum P in the visible time interval, so zooming or panning can change the reference. Silence stays at the background color.
 
 ```text
-v = clamp(amplitude × sensitivity, 0, 1)
-v' = log(1 + contrast × v) / log(1 + contrast)    (contrast > 0)
-color = gradientTexture(v')
+L(t, f) = 20 log10 A(t, f) + S log2(f / 1000 Hz)
+level = L(t, f) + C × (M − P(t)) + G
+color = gradientTexture(clamp(1 + (level − M) / R, 0, 1))
 ```
 
 The color-ramp texture contains 128 samples. `src/color-util.ts` converts gradient stops from sRGB to Lab, applies quadratic ease-in/ease-out interpolation in Lab space, and converts back to RGB. Changing colors updates a one-dimensional texture without recalculating the FFT.
@@ -424,7 +416,7 @@ Current tests cover:
 
 Important differences and limits are:
 
-1. **The heat map is not calibrated PSD.** Its values pass through windowing, FFT normalization, sensitivity, contrast, and color mapping for display.
+1. **The heat map is not calibrated PSD.** Its values pass through windowing, FFT normalization, pre-emphasis, relative dB scaling, and color mapping for display.
 2. **F0 is not a complete Praat Pitch object.** Spectro Pro returns one candidate and confidence value rather than optimizing a path through multiple candidates.
 3. **Live mode favors low latency.** Rolling buffers, result reuse, and precision profiles affect update density over time; offline analysis is more complete.
 4. **dB SPL depends on calibration.** The default `1.0 sample = 1 Pa` convention aligns the calculation with Praat, but browser devices do not guarantee that physical mapping.
