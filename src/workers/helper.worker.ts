@@ -2,6 +2,7 @@ import {
     AcousticAnalysis,
     AnalysisComputationCadence,
     AnalysisLayerSelection,
+    analysisCadenceForPrecision,
     analyzeFormantsAtTimes,
     analyzeFrameSpectrum,
     analyzePitchAndIntensityFrame,
@@ -164,7 +165,8 @@ async function handleWorkerMessage(event: {
                             pitch: true,
                             formants: includeFormants,
                             intensity: true,
-                        }
+                        },
+                        analysisCadenceForPrecision('accurate')
                     );
                     const timedPitch = analyses.map((analysis, index) => ({
                         ...analysis,

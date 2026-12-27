@@ -163,6 +163,34 @@ interface SourceSettingsProfile {
     analysisPrecision: RealtimeAnalysisPrecision;
 }
 
+function defaultFileProfile(current: SourceSettingsProfile): SourceSettingsProfile {
+    return {
+        ...current,
+        analysisPrecision: 'accurate',
+        waveformScaleMode: 'linear',
+        waveformReferenceUnit: 'dbfs',
+        waveformGainDb: 0,
+        waveformNormalizeRecordingPeak: true,
+        waveformAutoFitView: false,
+        waveformShowLevels: true,
+    };
+}
+
+function acousticOptions(profile: SourceSettingsProfile): AnalysisOptions {
+    return {
+        pitchAlgorithm: profile.pitchAlgorithm,
+        minPitchHz: profile.pitchFloor,
+        maxPitchHz: profile.pitchCeiling,
+        voicingThreshold: profile.voicingThreshold,
+        maximumFormants: profile.maximumFormants,
+        formantCeilingHz: profile.formantCeiling,
+        formantWindowLengthSeconds: profile.formantWindowMs / 1000,
+        preEmphasisFromHz: profile.preEmphasisFrom,
+        intensityPitchFloorHz: profile.intensityPitchFloor,
+        splCalibrationDb: profile.splCalibration,
+    };
+}
+
 export interface LiveSnapshot {
     elapsedSeconds: number;
     pitchHz: number | null;
@@ -483,6 +511,10 @@ export interface AppProps extends AppCallbacks {
 }
 
 export interface UiController {
+    fileAnalysisSettings: () => SpectrogramAnalysisSettings & {
+        mode: SpectrogramMode;
+        options: AnalysisOptions;
+    };
     setPlayState: (state: PlayState, sourceName?: string, message?: string) => void;
     updateSnapshot: (snapshot: LiveSnapshot) => void;
     updateCursor: (snapshot: CursorSnapshot | null) => void;
@@ -1168,6 +1200,18 @@ export default function App({
 
     useEffect(() => {
         registerController({
+            fileAnalysisSettings: () => {
+                // Freeze the first file profile before background work starts, even
+                // if the user changes the live settings before opening the recording.
+                const profile = sourceProfilesRef.current.file ?? defaultFileProfile(currentSourceProfileRef.current!);
+                sourceProfilesRef.current.file = profile;
+                return {
+                    mode: profile.mode,
+                    customWindowLengthMs: profile.customWindowLengthMs,
+                    windowFunction: profile.windowFunction,
+                    options: acousticOptions(profile),
+                };
+            },
             setPlayState: (state, source = sourceName, message = '') => {
                 setPlayState(state);
                 setSourceName(source);
@@ -1348,16 +1392,7 @@ export default function App({
                 waveformShowLevels: true,
                 waveformAutoFitView: false,
             },
-            fileProfile: sourceProfilesRef.current.file || {
-                ...currentSourceProfile,
-                analysisPrecision: 'accurate',
-                waveformScaleMode: 'linear',
-                waveformReferenceUnit: 'dbfs',
-                waveformGainDb: 0,
-                waveformNormalizeRecordingPeak: true,
-                waveformShowLevels: true,
-                waveformAutoFitView: false,
-            },
+            fileProfile: sourceProfilesRef.current.file || defaultFileProfile(currentSourceProfile),
             mode,
             pitchAlgorithm,
             pitchVisible,
@@ -1621,19 +1656,7 @@ export default function App({
 
     useEffect(() => {
         const timeout = window.setTimeout(
-            () =>
-                onAnalysisChange({
-                    pitchAlgorithm,
-                    minPitchHz: pitchFloor,
-                    maxPitchHz: pitchCeiling,
-                    voicingThreshold,
-                    maximumFormants,
-                    formantCeilingHz: formantCeiling,
-                    formantWindowLengthSeconds: formantWindowMs / 1000,
-                    preEmphasisFromHz: preEmphasisFrom,
-                    intensityPitchFloorHz: intensityPitchFloor,
-                    splCalibrationDb: splCalibration,
-                }),
+            () => onAnalysisChange(acousticOptions(currentSourceProfileRef.current!)),
             160
         );
         return () => window.clearTimeout(timeout);

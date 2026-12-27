@@ -345,7 +345,11 @@ class SpectroEngine {
 
     private isRecordingMicrophone = false;
 
-    private offlineAnalysisRequestSequence = 0;
+    private readonly pendingSpectrograms = new WeakMap<MediaItem, {
+        mode: SpectrogramMode;
+        revision: number;
+        displayWhenReady: boolean;
+    }>();
 
     private visibleMediaAnalysisTimer: number | null = null;
 
@@ -506,6 +510,7 @@ class SpectroEngine {
     }
 
     setMode(mode: SpectrogramMode) {
+        if (this.mode === mode) return;
         this.clearReturnView();
         this.saveActiveView();
         this.mode = mode;
@@ -535,18 +540,22 @@ class SpectroEngine {
 
         this.customWindowLengthMs = settings.customWindowLengthMs;
         this.windowFunction = settings.windowFunction;
-        if (windowFunctionChanged) {
-            this.spectrogramAnalysisRevision.broadband += 1;
-            this.spectrogramAnalysisRevision.narrowband += 1;
-            this.spectrogramAnalysisRevision.custom += 1;
-        } else {
-            this.spectrogramAnalysisRevision.custom += 1;
-        }
-        for (const item of this.mediaItems) {
+        // Live and file profiles are independent. Only edits to the file profile
+        // invalidate offline work, including a recording being prepared in the background.
+        if (this.activeMediaId !== null) {
             if (windowFunctionChanged) {
-                item.modes = {};
+                this.spectrogramAnalysisRevision.broadband += 1;
+                this.spectrogramAnalysisRevision.narrowband += 1;
+                this.spectrogramAnalysisRevision.custom += 1;
             } else {
-                delete item.modes.custom;
+                this.spectrogramAnalysisRevision.custom += 1;
+            }
+            for (const item of this.mediaItems) {
+                if (windowFunctionChanged) {
+                    item.modes = {};
+                } else {
+                    delete item.modes.custom;
+                }
             }
         }
 
@@ -590,6 +599,7 @@ class SpectroEngine {
             (key) => parameters[key] !== undefined && this.analysisOptions[key] !== parameters[key]
         );
         this.analysisOptions = { ...this.analysisOptions, ...parameters };
+        if (this.activeMediaId === null) return;
         this.acousticAnalysisRevision += 1;
         const activeMedia = this.activeMedia();
         if (activeMedia !== null) {
@@ -842,6 +852,14 @@ class SpectroEngine {
             this.visibleMediaAnalysisTimer = null;
         }
         this.liveSpectrumInput = null;
+        if (id !== null && this.activeMediaId === null) {
+            // Apply the file profile atomically before the first cache lookup.
+            const file = this.ui.fileAnalysisSettings();
+            this.mode = file.mode;
+            this.customWindowLengthMs = file.customWindowLengthMs;
+            this.windowFunction = file.windowFunction;
+            this.analysisOptions = file.options;
+        }
         this.activeMediaId = id;
         const view = this.activeMedia()?.views[this.mode] || { zoom: 1, timeOffset: 0 };
         this.timeOffset = view.timeOffset;
@@ -1201,7 +1219,7 @@ class SpectroEngine {
 
     private replaceEditedSamples(item: MediaItem, samples: Float32Array, playbackSeconds: number) {
         this.stopMediaPlayback(false);
-        this.offlineAnalysisRequestSequence += 1;
+        this.pendingSpectrograms.delete(item);
         this.removeAnalysisTasksForMedia(item.id);
         for (const cache of Object.values(item.modes)) {
             if (cache?.acousticRetryTimer !== null && cache?.acousticRetryTimer !== undefined) {
@@ -1431,7 +1449,7 @@ class SpectroEngine {
                 this.shouldLoadLongRecordingView(item) &&
                 !this.cacheCoversVisibleView(item, cache)
             ) {
-                await this.analyzeMedia(item, this.mode, true);
+                await this.analyzeMedia(item, this.mode);
                 return;
             }
             if (cache.analysisRevision !== this.acousticAnalysisRevision) {
@@ -1442,7 +1460,7 @@ class SpectroEngine {
             this.displayMediaCache(item, cache);
             return;
         }
-        await this.analyzeMedia(item, this.mode, true);
+        await this.analyzeMedia(item, this.mode);
     }
 
     private scheduleVisibleMediaAnalysis() {
@@ -1458,8 +1476,8 @@ class SpectroEngine {
         }, 80);
     }
 
-    private analysisLimit(item: MediaItem) {
-        const config = modeConfiguration(this.mode, item.sampleRate, this.customWindowLengthMs);
+    private analysisLimit(item: MediaItem, mode = this.mode, windowMs = this.customWindowLengthMs) {
+        const config = modeConfiguration(mode, item.sampleRate, windowMs);
         return analysisLimitSeconds(
             item.sampleRate,
             config.windowSize,
@@ -1528,9 +1546,16 @@ class SpectroEngine {
         this.overlayDirty = true;
     }
 
-    private async analyzeMedia(item: MediaItem, mode: SpectrogramMode, displayWhenReady: boolean) {
+    private async analyzeMedia(
+        item: MediaItem,
+        mode: SpectrogramMode,
+        file?: ReturnType<UiController['fileAnalysisSettings']>
+    ) {
+        const displayWhenReady = !file;
+        const windowMs = file?.customWindowLengthMs ?? this.customWindowLengthMs;
+        const isLongRecording = item.durationSeconds > this.analysisLimit(item, mode, windowMs);
         if (
-            this.shouldDeferLongRecording(item) &&
+            isLongRecording &&
             (!displayWhenReady || !this.shouldLoadLongRecordingView(item))
         ) {
             item.state = 'ready';
@@ -1541,8 +1566,15 @@ class SpectroEngine {
             return;
         }
         const analysisRevision = this.spectrogramAnalysisRevision[mode];
-        const acousticAnalysisRevision = this.acousticAnalysisRevision;
-        const requestSequence = ++this.offlineAnalysisRequestSequence;
+        const pending = this.pendingSpectrograms.get(item);
+        if (!isLongRecording && pending?.mode === mode && pending.revision === analysisRevision) {
+            pending.displayWhenReady ||= displayWhenReady;
+            return;
+        }
+        const request = { mode, revision: analysisRevision, displayWhenReady };
+        this.pendingSpectrograms.set(item, request);
+        const isCurrent = () => this.pendingSpectrograms.get(item) === request &&
+            this.mediaItems.includes(item) && analysisRevision === this.spectrogramAnalysisRevision[mode];
         item.state = 'analyzing';
         this.notifyMediaLibrary();
         this.removeAnalysisTasksForMedia(item.id);
@@ -1568,8 +1600,7 @@ class SpectroEngine {
                 detail: '等待语谱',
             });
         }
-        if (displayWhenReady && this.activeMediaId === item.id) {
-            const isLongRecording = this.shouldDeferLongRecording(item);
+        if (request.displayWhenReady && this.activeMediaId === item.id) {
             this.ui.setPlayState(
                 'loading-file',
                 item.name,
@@ -1583,8 +1614,7 @@ class SpectroEngine {
             );
         }
         try {
-            const config = modeConfiguration(mode, item.sampleRate, this.customWindowLengthMs);
-            const isLongRecording = this.shouldDeferLongRecording(item);
+            const config = modeConfiguration(mode, item.sampleRate, windowMs);
             const visible = this.visibleAudioRange(item);
             const startSeconds = isLongRecording ? visible.startSeconds : 0;
             const endSeconds = isLongRecording ? visible.endSeconds : item.durationSeconds;
@@ -1605,15 +1635,12 @@ class SpectroEngine {
                     windowStepSize: config.hopSize,
                     sampleRate: item.sampleRate,
                     scaleSize: SPECTROGRAM_HEIGHT,
-                    windowFunction: this.windowFunction,
+                    windowFunction: file?.windowFunction ?? this.windowFunction,
                 },
                 samplesStart,
                 samplesLength,
                 (completed, total) => {
-                    if (
-                        requestSequence === this.offlineAnalysisRequestSequence &&
-                        analysisRevision === this.spectrogramAnalysisRevision[mode]
-                    ) {
+                    if (isCurrent()) {
                         this.updateAnalysisTask({
                             id: `${taskPrefix}:spectrogram`,
                             label: '语谱渲染',
@@ -1625,10 +1652,7 @@ class SpectroEngine {
                     }
                 }
             );
-            if (
-                requestSequence !== this.offlineAnalysisRequestSequence ||
-                analysisRevision !== this.spectrogramAnalysisRevision[mode]
-            ) {
+            if (!isCurrent()) {
                 return;
             }
             const cache: OfflineModeCache = {
@@ -1667,7 +1691,7 @@ class SpectroEngine {
                 detail: '完成',
             });
             this.notifyMediaLibrary();
-            if (displayWhenReady && this.activeMediaId === item.id && this.mode === mode) {
+            if (request.displayWhenReady && this.activeMediaId === item.id && this.mode === mode) {
                 if (isLongRecording && !this.shouldLoadLongRecordingView(item)) {
                     this.removeAnalysisTasksForMedia(item.id);
                     this.displayDeferredLongRecording(item);
@@ -1677,10 +1701,7 @@ class SpectroEngine {
             }
             void this.reanalyzeMediaCache(item, mode, cache);
         } catch (error) {
-            if (
-                requestSequence !== this.offlineAnalysisRequestSequence ||
-                analysisRevision !== this.spectrogramAnalysisRevision[mode]
-            ) {
+            if (!isCurrent()) {
                 return;
             }
             item.state = 'error';
@@ -1699,13 +1720,15 @@ class SpectroEngine {
                 });
             }
             this.notifyMediaLibrary();
-            if (displayWhenReady && this.activeMediaId === item.id) {
+            if (request.displayWhenReady && this.activeMediaId === item.id) {
                 this.ui.setPlayState(
                     'stopped',
                     item.name,
                     error instanceof Error ? error.message : '无法分析此音频'
                 );
             }
+        } finally {
+            if (this.pendingSpectrograms.get(item) === request) this.pendingSpectrograms.delete(item);
         }
     }
 
@@ -1747,6 +1770,8 @@ class SpectroEngine {
             cache.acousticRetryTimer = null;
         }
         const analysisRevision = this.acousticAnalysisRevision;
+        const options = this.activeMediaId === null
+            ? this.ui.fileAnalysisSettings().options : this.analysisOptions;
         const absoluteCentreSamples = new Array(cache.windowCount)
             .fill(0)
             .map(
@@ -1758,7 +1783,7 @@ class SpectroEngine {
         const analysisPadding = Math.max(
             cache.windowSize,
             Math.ceil(
-                Math.max(0.08, this.analysisOptions.formantWindowLengthSeconds * 2) *
+                Math.max(0.08, options.formantWindowLengthSeconds * 2) *
                     item.sampleRate
             )
         );
@@ -1826,7 +1851,7 @@ class SpectroEngine {
                                 absoluteCentreSamples
                                     .slice(firstIndex, endIndex)
                                     .map((centre) => centre - chunkStart),
-                                this.analysisOptions,
+                                options,
                                 false,
                                 { pitch: true, formants: false, intensity: true }
                             ),
@@ -1865,7 +1890,7 @@ class SpectroEngine {
                                 absoluteCentreSamples
                                     .slice(firstIndex, endIndex)
                                     .map((centre) => centre - chunkStart),
-                                this.analysisOptions,
+                                options,
                                 true,
                                 { pitch: false, formants: true, intensity: false }
                             ),
@@ -2293,7 +2318,8 @@ class SpectroEngine {
         };
         this.mediaItems.unshift(item);
         this.notifyMediaLibrary();
-        this.analyzeMedia(item, this.mode, false);
+        const file = this.ui.fileAnalysisSettings();
+        void this.analyzeMedia(item, file.mode, file);
     }
 
     private notifyMediaLibrary() {

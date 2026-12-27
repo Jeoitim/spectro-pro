@@ -21,6 +21,7 @@ export default function initialiseControlsUi(
     };
 
     return {
+        fileAnalysisSettings: () => mountedController!.fileAnalysisSettings(),
         setPlayState: (state, sourceName, message) =>
             withController((controller) => controller.setPlayState(state, sourceName, message)),
         updateSnapshot: (snapshot) =>
