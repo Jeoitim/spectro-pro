@@ -1195,6 +1195,8 @@ button.media-row {
 }
 
 .visualizer-toolbar {
+    /* Keep dropdowns above the entire plot, even when backdrop-filter isolates the toolbar. */
+    z-index: 1;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -1457,7 +1459,7 @@ button.media-row {
 }
 
 .edit-actions.open .edit-actions-toggle {
-    color: #dbe9ff;
+    color: var(--accent);
     border-color: rgba(77, 157, 255, 0.62);
     background: rgba(52, 137, 244, 0.16);
     transform: translateY(-1px);
@@ -1474,7 +1476,7 @@ button.media-row {
     padding: 6px;
     border: 1px solid var(--line-strong);
     border-radius: 12px;
-    background: rgba(15, 22, 36, 0.97);
+    background: #0f1624;
     box-shadow: 0 16px 34px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.025) inset;
     animation: edit-menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1585,6 +1587,7 @@ button.media-row {
 }
 
 .praat-view {
+    z-index: 0;
     display: grid;
     grid-template-columns: 54px minmax(0, 1fr) 78px;
     min-height: 0;
@@ -3447,16 +3450,19 @@ html[lang='en'] .settings-tabs button {
     }
 
     .edit-actions-menu {
-        right: auto;
-        left: 0;
         top: calc(100% + 8px);
         width: 154px;
     }
 
-    .edit-actions-menu::after {
+    /* Without file controls the edit button sits near the left edge. */
+    .view-actions:not(:has(.view-level-action)) .edit-actions-menu {
+        right: auto;
+        left: 0;
+    }
+
+    .view-actions:not(:has(.view-level-action)) .edit-actions-menu::after {
         right: auto;
         left: 12px;
-        top: -5px;
     }
 
     .praat-view {
@@ -3768,12 +3774,11 @@ html.light-ui .media-row.active {
 html.light-ui .edit-actions-menu {
     border-color: rgba(54, 68, 91, 0.18);
     color: #344054;
-    background: rgba(255, 255, 255, 0.98);
+    background: #ffffff;
     box-shadow: 0 16px 34px rgba(36, 50, 76, 0.16);
 }
 
-html.light-ui .edit-actions-menu::after,
-html.light-ui.glass-effects .edit-actions-menu::after {
+html.light-ui .edit-actions-menu::after {
     border-color: rgba(54, 68, 91, 0.18);
     background: #ffffff;
 }
@@ -4002,7 +4007,7 @@ html.glass-effects:not(.light-ui) .waveform-axis {
 }
 
 html.glass-effects :is(.topbar, .visualizer-toolbar, .media-panel, .metrics-panel,
-    .settings-panel, .cursor-tooltip, .language-menu, .edit-actions-menu,
+    .settings-panel, .cursor-tooltip, .language-menu,
     .analysis-task-toast, .about-dialog) {
     border-color: var(--line-strong);
     background: var(--frost);
