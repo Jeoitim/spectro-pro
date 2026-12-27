@@ -85,7 +85,7 @@ export interface FormantFrameAnalysis {
     formantIntensity: number;
 }
 
-interface PreparedFormantSignal {
+export interface PreparedFormantSignal {
     samples: Float64Array;
     sampleRate: number;
     firstSampleTimeSeconds: number;
@@ -626,7 +626,55 @@ function prepareFormantSignal(
     };
 }
 
-function estimatePreparedFormants(
+function formantWindow(
+    prepared: PreparedFormantSignal,
+    centreTimeSeconds: number,
+    options: AnalysisOptions,
+    poleCount: number
+) {
+    const actualWindowSeconds = options.formantWindowLengthSeconds * 2;
+    const nominalWindowLength = Math.max(
+        poleCount + 1,
+        Math.floor(actualWindowSeconds / (1 / prepared.sampleRate))
+    );
+    const halfWindowLength = Math.floor(nominalWindowLength / 2);
+    const lowIndex = Math.floor(
+        (centreTimeSeconds - prepared.firstSampleTimeSeconds) / (1 / prepared.sampleRate)
+    );
+    const startIndex = Math.max(0, lowIndex + 1 - halfWindowLength);
+    const endIndex = Math.min(prepared.samples.length - 1, lowIndex + halfWindowLength);
+    return { startIndex, endIndex, nominalWindowLength };
+}
+
+// Measure exactly the same pre-emphasized samples as Burg, without fitting
+// a model. The peak can be compared across chunks before any root solving.
+export function prepareFormantChunk(
+    samples: Float32Array,
+    sampleRate: number,
+    times: number[],
+    options: AnalysisOptions
+) {
+    const prepared = prepareFormantSignal(samples, sampleRate, options);
+    const poles = clamp(Math.round(options.maximumFormants * 2), 2, 16);
+    const levels = new Float64Array(times.length);
+    for (let i = 0; i < times.length; i++) {
+        const { startIndex, endIndex } = formantWindow(prepared, times[i], options, poles);
+        if (endIndex - startIndex < poles) continue;
+        let peak = 0;
+        for (let j = startIndex; j <= endIndex; j++) {
+            const sample = prepared.samples[j];
+            peak = Math.max(peak, sample * sample);
+        }
+        levels[i] = peak;
+    }
+    return { prepared, levels };
+}
+
+export function formantThreshold(peak: number, rangeDb: number) {
+    return rangeDb > 0 ? peak / 10 ** (rangeDb / 10) : 0;
+}
+
+export function estimatePreparedFormants(
     prepared: PreparedFormantSignal,
     centreTimeSeconds: number,
     options: AnalysisOptions,
@@ -645,17 +693,12 @@ function estimatePreparedFormants(
         return emptyResult();
     }
 
-    const actualWindowSeconds = options.formantWindowLengthSeconds * 2;
-    const nominalWindowLength = Math.max(
-        poleCount + 1,
-        Math.floor(actualWindowSeconds / (1 / prepared.sampleRate))
+    const { startIndex, endIndex, nominalWindowLength } = formantWindow(
+        prepared,
+        centreTimeSeconds,
+        options,
+        poleCount
     );
-    const halfWindowLength = Math.floor(nominalWindowLength / 2);
-    const lowIndex = Math.floor(
-        (centreTimeSeconds - prepared.firstSampleTimeSeconds) / (1 / prepared.sampleRate)
-    );
-    const startIndex = Math.max(0, lowIndex + 1 - halfWindowLength);
-    const endIndex = Math.min(prepared.samples.length - 1, lowIndex + halfWindowLength);
     const actualWindowLength = endIndex - startIndex + 1;
     if (actualWindowLength < poleCount + 1) {
         return emptyResult();

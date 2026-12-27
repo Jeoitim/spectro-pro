@@ -10,6 +10,10 @@ import { SpectrogramOptions, SpectrogramResult } from './spectrogram';
 import {
     ACTION_ANALYZE_ACOUSTICS,
     ACTION_FRAME_SPECTRUM,
+    ACTION_FORMANT_LEVELS,
+    ACTION_FORMANT_FIT,
+    FormantLevelsMessage,
+    FormantFitMessage,
     FrameSpectrumMessage,
     ACTION_ANALYZE_OFFLINE,
     ACTION_COMPUTE_SPECTROGRAM,
@@ -228,6 +232,20 @@ async function retryTransientTask<T>(task: () => Promise<T>, maximumAttempts = 3
         }
     }
     throw lastError;
+}
+
+export function offThreadFormantLevels(payload: FormantLevelsMessage['request']['payload']) {
+    return retryTransientTask(() => {
+        const samples = payload.samples.slice();
+        return queueTask<FormantLevelsMessage>(ACTION_FORMANT_LEVELS, { ...payload, samples }, [
+            samples.buffer,
+        ]);
+    });
+}
+
+export function offThreadFormantFit(payload: FormantFitMessage['request']['payload']) {
+    // Keep a copy across retries. Each prepared chunk is already downsampled.
+    return retryTransientTask(() => queueTask<FormantFitMessage>(ACTION_FORMANT_FIT, payload, []));
 }
 
 export async function offThreadFrameSpectrum(

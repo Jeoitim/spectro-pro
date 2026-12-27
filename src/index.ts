@@ -2,6 +2,7 @@ import debounce from 'lodash.debounce';
 
 import {
     AcousticAnalysis,
+    formantThreshold,
     analysisCadenceForPrecision,
     AnalysisOptions,
     PitchAlgorithm,
@@ -34,6 +35,8 @@ import { SpectrogramWindowFunction } from './spectrogram';
 import { RenderParameters, SpectrogramGPURenderer } from './spectrogram-render';
 import {
     offThreadAnalyzeAcoustics,
+    offThreadFormantLevels,
+    offThreadFormantFit,
     offThreadFrameSpectrum,
     offThreadGenerateEntireSpectrogram,
     offThreadGenerateSpectrogram,
@@ -82,6 +85,7 @@ interface OfflineModeCache {
     pitchAnalysisRevision: number;
     formantAnalysisRevision: number;
     acousticAnalysisPending: boolean;
+    fillingFormants?: boolean;
     acousticFormantsRequested: boolean;
     acousticRetryCount: number;
     acousticRetryTimer: number | null;
@@ -104,6 +108,31 @@ interface MediaItem {
     views: Partial<Record<SpectrogramMode, MediaViewState>>;
     edited: boolean;
     wavBlob?: Blob;
+}
+
+// Keep chunk boundaries identical when a quieter region is opened later.
+// Resampling and pre-emphasis need the same surrounding audio on both passes.
+function formantChunks(item: MediaItem, cache: OfflineModeCache, options: AnalysisOptions) {
+    const rate = item.sampleRate;
+    const padding = Math.max(
+        cache.windowSize,
+        Math.ceil(Math.max(0.08, options.formantWindowLengthSeconds * 2) * rate)
+    );
+    const centre = (i: number) =>
+        Math.round(cache.dataStartSeconds * rate) + i * cache.windowStepSize + cache.windowSize / 2;
+    const count = Math.ceil(cache.windowCount / 750);
+    return Array.from({ length: count }, (_, i) => {
+        const firstIndex = Math.floor((i * cache.windowCount) / count);
+        const endIndex = Math.floor(((i + 1) * cache.windowCount) / count);
+        const start = Math.max(0, Math.floor(centre(firstIndex)) - padding);
+        const end = Math.ceil(centre(endIndex - 1)) + padding;
+        return {
+            firstIndex,
+            endIndex,
+            samples: item.samples.subarray(start, end),
+            time: (index: number) => (centre(index) - start) / rate,
+        };
+    });
 }
 
 interface AudioClipboard {
@@ -1770,8 +1799,10 @@ class SpectroEngine {
             cache.acousticRetryTimer = null;
         }
         const analysisRevision = this.acousticAnalysisRevision;
-        const options = this.activeMediaId === null
-            ? this.ui.fileAnalysisSettings().options : this.analysisOptions;
+        const file = this.activeMediaId === null ? this.ui.fileAnalysisSettings() : undefined;
+        const options = file?.options ?? this.analysisOptions;
+        const rangeDb =
+            file?.formantDynamicRangeDb ?? this.layerDisplayOptions.formantDynamicRangeDb;
         const absoluteCentreSamples = new Array(cache.windowCount)
             .fill(0)
             .map(
@@ -1782,16 +1813,8 @@ class SpectroEngine {
             );
         const analysisPadding = Math.max(
             cache.windowSize,
-            Math.ceil(
-                Math.max(0.08, options.formantWindowLengthSeconds * 2) *
-                    item.sampleRate
-            )
+            Math.ceil(Math.max(0.08, options.formantWindowLengthSeconds * 2) * item.sampleRate)
         );
-        const firstCentre = absoluteCentreSamples[0] || 0;
-        const lastCentre = absoluteCentreSamples[absoluteCentreSamples.length - 1] || firstCentre;
-        const analysisStart = Math.max(0, Math.floor(firstCentre) - analysisPadding);
-        const analysisEnd = Math.min(item.samples.length, Math.ceil(lastCentre) + analysisPadding);
-        const centreSamples = absoluteCentreSamples.map((centre) => centre - analysisStart);
         const retryTask = async <T>(task: () => Promise<T>, maximumAttempts = 3): Promise<T> => {
             let lastError: unknown;
             for (let attempt = 0; attempt < maximumAttempts; attempt += 1) {
@@ -1816,7 +1839,7 @@ class SpectroEngine {
                 firstIndex: number;
                 endIndex: number;
                 sampleOffset: number;
-                task: () => ReturnType<typeof offThreadAnalyzeAcoustics>;
+                task: () => Promise<{ analyses: AcousticAnalysis[]; pulseTimes: number[] }>;
             };
             const pitchJobCount =
                 cache.pitchAnalysisRevision === analysisRevision
@@ -1857,45 +1880,62 @@ class SpectroEngine {
                             ),
                     };
                 });
-            const formantJobCount =
+            const blocks =
                 analyzeFormants && cache.formantAnalysisRevision !== analysisRevision
-                    ? Math.max(1, Math.ceil(absoluteCentreSamples.length / 750))
-                    : 0;
-            const formantJobs: AcousticJob[] = new Array(formantJobCount)
-                .fill(null)
-                .map((_, taskIndex) => {
-                    const firstIndex = Math.floor(
-                        (taskIndex * absoluteCentreSamples.length) / formantJobCount
-                    );
-                    const endIndex = Math.floor(
-                        ((taskIndex + 1) * absoluteCentreSamples.length) / formantJobCount
-                    );
-                    const chunkStart = Math.max(
-                        0,
-                        Math.floor(absoluteCentreSamples[firstIndex]) - analysisPadding
-                    );
-                    const chunkEnd = Math.min(
-                        item.samples.length,
-                        Math.ceil(absoluteCentreSamples[endIndex - 1]) + analysisPadding
-                    );
-                    return {
-                        layer: 'formant' as const,
-                        firstIndex,
-                        endIndex,
-                        sampleOffset: chunkStart,
-                        task: () =>
-                            offThreadAnalyzeAcoustics(
-                                new Float32Array(item.samples.subarray(chunkStart, chunkEnd)),
-                                item.sampleRate,
-                                absoluteCentreSamples
-                                    .slice(firstIndex, endIndex)
-                                    .map((centre) => centre - chunkStart),
-                                options,
-                                true,
-                                { pitch: false, formants: true, intensity: false }
-                            ),
-                    };
-                });
+                    ? formantChunks(item, cache, options)
+                    : [];
+            // All chunks share one level reference. Otherwise a quiet chunk would
+            // cause as many Burg fits as a loud one, including in long pauses.
+            const prepared = blocks.map((block) =>
+                offThreadFormantLevels({
+                    samples: block.samples,
+                    sampleRate: item.sampleRate,
+                    options,
+                    times: Array.from({ length: block.endIndex - block.firstIndex }, (_, i) =>
+                        block.time(block.firstIndex + i)
+                    ),
+                })
+            );
+            const threshold = Promise.all(prepared).then((chunks) => {
+                let peak = 0;
+                for (const chunk of chunks) {
+                    for (const level of chunk.levels) peak = Math.max(peak, level);
+                }
+                return formantThreshold(peak, rangeDb);
+            });
+            const formantJobs: AcousticJob[] = blocks.map((block, i) => ({
+                layer: 'formant',
+                firstIndex: block.firstIndex,
+                endIndex: block.endIndex,
+                sampleOffset: 0,
+                task: async () => {
+                    const minimum = await threshold;
+                    const { prepared: signal, levels } = await prepared[i];
+                    const times: number[] = [];
+                    for (let j = 0; j < levels.length; j++) {
+                        if (levels[j] > 0 && levels[j] >= minimum)
+                            times.push(block.time(block.firstIndex + j));
+                    }
+                    const { frames } = times.length
+                        ? await offThreadFormantFit({ prepared: signal, times, options })
+                        : { frames: [] };
+                    let next = 0;
+                    const empty = new Array(Math.ceil(options.maximumFormants)).fill(null);
+                    const analyses = Array.from(levels, (level) => {
+                        const frame = level > 0 && level >= minimum ? frames[next++] : undefined;
+                        return {
+                            pitchHz: null,
+                            pitchConfidence: 0,
+                            intensityDbSpl: 0,
+                            formantsHz: frame?.formantsHz ?? empty,
+                            formantBandwidthsHz: frame?.formantBandwidthsHz ?? empty,
+                            formantIntensity: level,
+                            drawFormants: !!frame,
+                        };
+                    });
+                    return { analyses, pulseTimes: [] };
+                },
+            }));
             const jobs: AcousticJob[] = [];
             const maximumJobCount = Math.max(pitchJobs.length, formantJobs.length);
             for (let jobIndex = 0; jobIndex < maximumJobCount; jobIndex += 1) {
@@ -2015,7 +2055,7 @@ class SpectroEngine {
                         index === 0 || time - pulseTimes[index - 1] > 1 / item.sampleRate
                 );
             }
-            if (formantJobs.length > 0 && allFormantJobsSucceeded) {
+            if (analyzeFormants && allFormantJobsSucceeded) {
                 cache.formantAnalysisRevision = analysisRevision;
             }
             const pitchReady = cache.pitchAnalysisRevision === analysisRevision;
@@ -2846,6 +2886,80 @@ class SpectroEngine {
         return low;
     }
 
+    private async fillVisibleFormants(start: number, end: number, minimum: number) {
+        const item = this.activeMedia();
+        const mode = this.mode;
+        const cache = item?.modes[mode];
+        if (
+            !item ||
+            !cache ||
+            cache.fillingFormants ||
+            cache.acousticAnalysisPending ||
+            cache.analysisRevision !== this.acousticAnalysisRevision ||
+            cache.analyses !== this.analysisHistory
+        )
+            return;
+        const revision = cache.analysisRevision;
+        const options = this.analysisOptions;
+        const chunks = formantChunks(item, cache, options);
+        const jobs = [];
+        for (const block of chunks) {
+            const indices: number[] = [];
+            for (
+                let i = Math.max(start, block.firstIndex);
+                i < Math.min(end, block.endIndex);
+                i++
+            ) {
+                const point = cache.analyses[i];
+                if (
+                    !point.drawFormants &&
+                    point.formantIntensity > 0 &&
+                    point.formantIntensity >= minimum
+                )
+                    indices.push(i);
+            }
+            if (!indices.length) continue;
+            const times = indices.map(block.time);
+            jobs.push(
+                offThreadFormantLevels({
+                    samples: block.samples,
+                    sampleRate: item.sampleRate,
+                    times,
+                    options,
+                })
+                    .then(({ prepared }) => offThreadFormantFit({ prepared, times, options }))
+                    .then(({ frames }) => {
+                        if (
+                            item.modes[mode] !== cache ||
+                            this.acousticAnalysisRevision !== revision
+                        )
+                            return;
+                        indices.forEach((index, i) => {
+                            const { formantsHz, formantBandwidthsHz } = frames[i];
+                            Object.assign(cache.analyses[index], {
+                                formantsHz,
+                                formantBandwidthsHz,
+                                drawFormants: true,
+                            });
+                        });
+                    })
+            );
+        }
+        if (!jobs.length) return;
+        cache.fillingFormants = true;
+        const results = await Promise.allSettled(jobs);
+        cache.fillingFormants = false;
+        if (cache.analyses !== this.analysisHistory) return;
+        if (results.some((r) => r.status === 'rejected')) {
+            console.warn('Could not fill all visible formant frames');
+        }
+        if (results.some((r) => r.status === 'fulfilled')) {
+            this.staticOverlayKey = '';
+        }
+        this.updateSnapshotAtPlaybackOffset(true);
+        this.overlayDirty = true;
+    }
+
     private drawOverlay() {
         const outputContext = this.overlay.getContext('2d');
         const staticContext = this.staticOverlay.getContext('2d');
@@ -2916,21 +3030,21 @@ class SpectroEngine {
             staticContext.clearRect(0, 0, width, height);
             if (this.showFormants) {
                 const colors = ['#ff4f72', '#ff755e', '#ff9e61', '#ffc86b', '#ffe39a', '#fff0c7'];
-                let maximumVisibleFormantIntensity = 0;
-                for (let index = visible.start; index < visible.end; index += 1) {
-                    if (this.analysisHistory[index].drawFormants) {
-                        maximumVisibleFormantIntensity = Math.max(
-                            maximumVisibleFormantIntensity,
-                            this.analysisHistory[index].formantIntensity
-                        );
-                    }
+                let peak = 0;
+                for (let i = visible.start; i < visible.end; i++) {
+                    const point = this.analysisHistory[i];
+                    if (point.drawFormants || this.activeMediaId !== null)
+                        peak = Math.max(peak, point.formantIntensity);
                 }
-                const minimumVisibleFormantIntensity =
-                    maximumVisibleFormantIntensity === 0 ||
-                    this.layerDisplayOptions.formantDynamicRangeDb <= 0
-                        ? 0
-                        : maximumVisibleFormantIntensity /
-                          10 ** (this.layerDisplayOptions.formantDynamicRangeDb / 10);
+                const minimumVisibleFormantIntensity = formantThreshold(
+                    peak,
+                    this.layerDisplayOptions.formantDynamicRangeDb
+                );
+                void this.fillVisibleFormants(
+                    visible.start,
+                    visible.end,
+                    minimumVisibleFormantIntensity
+                );
                 const formantCount = Math.min(
                     this.layerDisplayOptions.formantsToDisplay,
                     this.analysisHistory[visible.end - 1]?.formantsHz.length || 0

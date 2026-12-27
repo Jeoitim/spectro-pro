@@ -4,6 +4,8 @@ import {
     AnalysisLayerSelection,
     analysisCadenceForPrecision,
     analyzeFormantsAtTimes,
+    prepareFormantChunk,
+    estimatePreparedFormants,
     analyzeFrameSpectrum,
     analyzePitchAndIntensityFrame,
     AnalysisOptions,
@@ -15,6 +17,10 @@ import { initializeAcousticWasm } from '../wasm-acoustic';
 import {
     ACTION_ANALYZE_ACOUSTICS,
     ACTION_FRAME_SPECTRUM,
+    ACTION_FORMANT_LEVELS,
+    ACTION_FORMANT_FIT,
+    FormantLevelsMessage,
+    FormantFitMessage,
     FrameSpectrumMessage,
     ACTION_ANALYZE_OFFLINE,
     ACTION_COMPUTE_SPECTROGRAM,
@@ -134,6 +140,33 @@ async function handleWorkerMessage(event: {
         }
 
         switch (action) {
+            case ACTION_FORMANT_LEVELS: {
+                const { samples, sampleRate, times, options } =
+                    payload as FormantLevelsMessage['request']['payload'];
+                try {
+                    const result = prepareFormantChunk(samples, sampleRate, times, options);
+                    workerScope.postMessage({ payload: result }, [
+                        result.prepared.samples.buffer as ArrayBuffer,
+                        result.levels.buffer,
+                    ]);
+                } catch (error) {
+                    workerScope.postMessage({ error: new Error(String(error)) });
+                }
+                break;
+            }
+            case ACTION_FORMANT_FIT: {
+                const { prepared, times, options } =
+                    payload as FormantFitMessage['request']['payload'];
+                try {
+                    const frames = times.map((time) =>
+                        estimatePreparedFormants(prepared, time, options)
+                    );
+                    workerScope.postMessage({ payload: { frames } });
+                } catch (error) {
+                    workerScope.postMessage({ error: new Error(String(error)) });
+                }
+                break;
+            }
             case ACTION_FRAME_SPECTRUM: {
                 const { samples, sampleRate, settings } =
                     payload as FrameSpectrumMessage['request']['payload'];

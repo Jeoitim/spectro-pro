@@ -264,6 +264,8 @@ g(i) = ( exp(-48(i-midpoint)²/(N+1)²) - edge ) / (1-edge)
 
 The window multiplies the signal. The maximum `sample²` in the frame is retained as `formantIntensity`; this controls visual dynamic-range filtering and is not a dB SPL value.
 
+For files and finished recordings, a first pass measures these levels across all chunks of the analysis interval. Only frames with positive levels within the formant display range of the peak undergo Burg fitting and root solving. Zooming into a quiet passage or increasing the range triggers fitting for newly visible frames relative to the visible peak. This selection is independent of pitch detection so that unvoiced consonants remain eligible.
+
 ### 6.3 Burg LPC
 
 Five default formants correspond to ten poles because the prediction order is `2×maximumFormants`. The Burg process maintains forward error `F` and backward error `B`. At order `m`, the reflection coefficient is:

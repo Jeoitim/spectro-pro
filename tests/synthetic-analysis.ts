@@ -4,6 +4,8 @@ import {
     analysisCadenceForPrecision,
     analyzeFormantFrames,
     analyzeFormantsAtTimes,
+    formantThreshold,
+    prepareFormantChunk,
     analyzePitchAndIntensityFrame,
     AnalysisOptions,
     PitchAlgorithm,
@@ -333,6 +335,26 @@ function testFormants() {
     });
 }
 
+function testFormantLevelSelection() {
+    const samples = new Float32Array(SAMPLE_RATE * 0.6);
+    for (let i = 0; i < SAMPLE_RATE * 0.4; i++) {
+        const amplitude = i < SAMPLE_RATE * 0.2 ? 0.6 : 0.006;
+        samples[i] = amplitude * Math.sin((2 * Math.PI * 400 * i) / SAMPLE_RATE);
+    }
+    const times = [0, 0.1, 0.3, 0.5, 0.6];
+    const { levels } = prepareFormantChunk(samples, SAMPLE_RATE, times, DEFAULT_OPTIONS);
+    const full = analyzeFormantsAtTimes(samples, SAMPLE_RATE, times, DEFAULT_OPTIONS);
+    full.forEach((frame, i) => {
+        assertNear('Prepass matches Burg window', levels[i], frame.formantIntensity, 0);
+    });
+    const selected = (range: number) => {
+        const minimum = formantThreshold(Math.max(...levels), range);
+        return levels.slice(1, 4).filter((level) => level > 0 && level >= minimum).length;
+    };
+    assertNear('Only loud frame at 30 dB', selected(30), 1, 0);
+    assertNear('Include weak frame at 60 dB', selected(60), 2, 0);
+}
+
 function testSpectrogramDisplayPreEmphasis() {
     // The FFT cache should not bake in a second pre-emphasis filter.
     const peakForTone = (frequencyHz: number) => {
@@ -596,6 +618,7 @@ testPitchSynchronousPulses();
 testIntensity();
 testRealtimeAnalysisPrecision();
 testFormants();
+testFormantLevelSelection();
 testSpectrogramDisplayPreEmphasis();
 testFrequencyScales();
 testWaveformDisplayMath();

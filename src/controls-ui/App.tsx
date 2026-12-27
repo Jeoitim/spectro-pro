@@ -514,6 +514,7 @@ export interface UiController {
     fileAnalysisSettings: () => SpectrogramAnalysisSettings & {
         mode: SpectrogramMode;
         options: AnalysisOptions;
+        formantDynamicRangeDb: number;
     };
     setPlayState: (state: PlayState, sourceName?: string, message?: string) => void;
     updateSnapshot: (snapshot: LiveSnapshot) => void;
@@ -1210,6 +1211,7 @@ export default function App({
                     customWindowLengthMs: profile.customWindowLengthMs,
                     windowFunction: profile.windowFunction,
                     options: acousticOptions(profile),
+                    formantDynamicRangeDb: profile.formantDynamicRange,
                 };
             },
             setPlayState: (state, source = sourceName, message = '') => {
