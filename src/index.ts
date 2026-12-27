@@ -27,6 +27,7 @@ import {
 } from './controls-ui/App';
 import { t } from './i18n';
 import { Circular2DBuffer, clamp, frequencyToScale, scaleToFrequency } from './math-util';
+import { microphoneError, openMicrophone, watchMicrophone } from './microphone';
 import { analysisLimitSeconds } from './offline-limit';
 import { getPlotSelectionTheme } from './plot-theme';
 import { SpectrogramWindowFunction } from './spectrogram';
@@ -279,6 +280,8 @@ class SpectroEngine {
     private pendingRequest: ProcessRequest | null = null;
 
     private stopActiveSource: (() => void) | null = null;
+
+    private microphoneSession = 0;
 
     private statistics: SessionStatistics = emptyStatistics();
 
@@ -653,9 +656,10 @@ class SpectroEngine {
         return this.waveformRenderer.recommendedGainDb();
     }
 
-    async startMicrophone() {
+    async startMicrophone(deviceId: string) {
         this.saveActiveView();
         this.stop();
+        const session = this.microphoneSession;
         this.activeMediaId = null;
         this.restoreView();
         this.notifyMediaLibrary();
@@ -664,15 +668,34 @@ class SpectroEngine {
         this.ui.setPlayState('loading-mic', '麦克风', '正在请求麦克风权限…');
 
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: false,
-                    noiseSuppression: false,
-                    autoGainControl: false,
-                },
-                video: false,
-            });
+            if (!navigator.mediaDevices?.getUserMedia) {
+                this.ui.setPlayState(
+                    'stopped',
+                    '麦克风不可用',
+                    '请使用支持麦克风的浏览器并通过 HTTPS 或 localhost 打开'
+                );
+                return;
+            }
+            const stream = await openMicrophone(deviceId);
+            const releaseStream = () => stream.getTracks().forEach((track) => track.stop());
+            if (session !== this.microphoneSession) {
+                releaseStream();
+                return;
+            }
+            this.stopActiveSource = releaseStream;
+            const [track] = stream.getAudioTracks();
+            if (
+                !track ||
+                track.readyState === 'ended' ||
+                (deviceId && track.getSettings().deviceId !== deviceId)
+            ) {
+                throw new DOMException('Microphone unavailable', 'NotFoundError');
+            }
             const audioCtx = this.createAudioContext();
+            this.stopActiveSource = () => {
+                releaseStream();
+                void audioCtx.close();
+            };
             const source = audioCtx.createMediaStreamSource(stream);
             const processor = audioCtx.createScriptProcessor(
                 AUDIO_CHUNK_SIZE,
@@ -682,7 +705,6 @@ class SpectroEngine {
             this.setSampleRate(audioCtx.sampleRate);
             this.recordingChunks = [];
             this.recordingSampleRate = audioCtx.sampleRate;
-            this.isRecordingMicrophone = true;
             this.waveformRenderer.startLive(audioCtx.sampleRate, HISTORY_SECONDS);
 
             const rollingCapacity = Math.ceil(audioCtx.sampleRate * 0.18);
@@ -691,6 +713,7 @@ class SpectroEngine {
             let receivedSamples = 0;
 
             processor.addEventListener('audioprocess', (event) => {
+                if (session !== this.microphoneSession) return;
                 const input = event.inputBuffer;
                 const chunk = new Float32Array(input.length);
                 for (let channel = 0; channel < input.numberOfChannels; channel += 1) {
@@ -726,21 +749,30 @@ class SpectroEngine {
 
             source.connect(processor);
             processor.connect(audioCtx.destination);
-            audioCtx.resume();
-
+            const unwatch = watchMicrophone(track, () => {
+                if (session !== this.microphoneSession) return;
+                this.stop();
+                this.ui.setPlayState(
+                    'stopped',
+                    '麦克风不可用',
+                    '麦克风已断开，录音已停止。请检查设备或重新选择'
+                );
+            });
             this.stopActiveSource = () => {
+                unwatch();
                 processor.disconnect();
                 source.disconnect();
-                stream.getTracks().forEach((track) => track.stop());
-                audioCtx.close();
+                releaseStream();
+                void audioCtx.close();
             };
-            this.ui.setPlayState('playing', '麦克风', '实时分析中');
+            await audioCtx.resume();
+            if (session !== this.microphoneSession) return;
+            this.isRecordingMicrophone = true;
+            this.ui.setPlayState('playing', track.label || '麦克风', '实时分析中');
         } catch (error) {
-            this.ui.setPlayState(
-                'stopped',
-                '麦克风不可用',
-                error instanceof Error ? error.message : '无法打开麦克风'
-            );
+            if (session !== this.microphoneSession) return;
+            this.stop();
+            this.ui.setPlayState('stopped', '麦克风不可用', microphoneError(error));
         }
     }
 
@@ -778,6 +810,7 @@ class SpectroEngine {
     }
 
     stop() {
+        this.microphoneSession += 1;
         this.stopMediaPlayback();
         if (this.stopActiveSource !== null) {
             const stop = this.stopActiveSource;
@@ -3096,7 +3129,7 @@ let engine: SpectroEngine | null = null;
 const ui = initialiseControlsUi(appContainer, {
     onReadLevels: () => engine?.readLiveLevels() ?? null,
     onReadSpectrum: (settings) => engine?.readSpectrum(settings) ?? Promise.resolve(null),
-    onStartMicrophone: () => engine?.startMicrophone(),
+    onStartMicrophone: (deviceId) => engine?.startMicrophone(deviceId),
     onStartFile: (file) => engine?.startFile(file),
     onStop: () => engine?.stop(),
     onClear: () => engine?.clear(),

@@ -88,6 +88,7 @@ import {
     WaveformScaleMode,
     WaveformThemeName,
 } from '../waveform-render';
+import { MicrophoneControl, useMicrophones } from './MicrophoneControl';
 
 export type SpectrogramMode = 'broadband' | 'narrowband' | 'custom';
 export type PlayState = 'stopped' | 'loading-file' | 'loading-mic' | 'playing';
@@ -249,7 +250,7 @@ interface MediaDragState {
 export interface AppCallbacks {
     onReadLevels: LevelReader;
     onReadSpectrum: SpectrumReader;
-    onStartMicrophone: () => void;
+    onStartMicrophone: (deviceId: string) => void;
     onStartFile: (file: File) => void | Promise<void>;
     onStop: () => void;
     onClear: () => void;
@@ -1025,10 +1026,29 @@ export default function App({
             ? narrowbandScale
             : customScale;
     const tr = useCallback((text: string) => translate(text, locale), [locale]);
+    const recording = playState === 'playing' && transport.activeId === null;
+    const mic = useMicrophones(recording);
+    const micIdle = playState === 'stopped' && activeMediaId === null;
+    const micError = micIdle && sourceName === '麦克风不可用';
+    const micWarning = micError
+        ? statusMessage
+        : micIdle && mic.missing
+        ? '所选麦克风已断开，请重新连接或选择其他设备'
+        : '';
+    const [dismissedWarning, setDismissedWarning] = useState('');
+    useEffect(() => setDismissedWarning(''), [micWarning]);
+    const showMicWarning = micWarning && micWarning !== dismissedWarning;
     const localizedSourceName = sourceName.replace(
         /^(\d+) 个文件$/,
         (_, count: string) => `${count} ${tr('个文件')}`
     );
+    const showMicName =
+        micIdle &&
+        !!mic.deviceId &&
+        (sourceName === '麦克风' || sourceName === '等待输入' || micError);
+    const sourceTitle = showMicName
+        ? mic.selected?.label || tr(mic.missing ? '麦克风不可用' : '上次选择的麦克风')
+        : tr(localizedSourceName);
     const chooseLocale = useCallback((nextLocale: Locale) => {
         setActiveLocale(nextLocale);
         setLocale(nextLocale);
@@ -1489,7 +1509,7 @@ export default function App({
                 event.metaKey ||
                 (target instanceof HTMLElement &&
                     (target.isContentEditable ||
-                        target.closest('input, select, textarea, .brand') !== null ||
+                        target.closest('input, select, textarea, .brand, .mic-control') !== null ||
                         (event.code === 'Space' && target.closest('.spectrum-panel') !== null)))
             ) {
                 return;
@@ -2106,6 +2126,7 @@ export default function App({
     const stop = useCallback(() => {
         onStop();
         setPlayState('stopped');
+        setSourceName('麦克风');
         setStatusMessage('分析已停止，可滚轮回看');
     }, [onStop]);
 
@@ -2569,7 +2590,8 @@ export default function App({
         <div className="app-shell">
             {aboutOpen && (
                 <AboutDialog
-                    busy={playState !== 'stopped' || transport.isPlaying}
+                    busy={playState !== 'stopped' || transport.isPlaying || mic.requesting}
+                    deviceId={mic.deviceId}
                     onClose={closeAbout}
                 />
             )}
@@ -2586,11 +2608,11 @@ export default function App({
                     <span>PRO</span>
                 </button>
 
-                <div className="source-status">
+                <div className={`source-status ${recording || showMicName ? 'mic-status' : ''}`}>
                     <span className={`status-dot ${playState}`} />
                     <div>
-                        <strong>{tr(localizedSourceName)}</strong>
-                        <span>{tr(statusMessage)}</span>
+                        <strong title={sourceTitle}>{sourceTitle}</strong>
+                        <span title={tr(statusMessage)}>{tr(statusMessage)}</span>
                     </div>
                 </div>
 
@@ -2610,6 +2632,8 @@ export default function App({
                     />
                     <button
                         className="button secondary"
+                        title={tr('导入音频')}
+                        aria-label={tr('导入音频')}
                         onClick={chooseFile}
                         disabled={playState !== 'stopped'}
                     >
@@ -2618,6 +2642,8 @@ export default function App({
                     </button>
                     <button
                         className={`button secondary ${playlistOpen ? 'active' : ''}`}
+                        title={tr('播放列表')}
+                        aria-label={tr('播放列表')}
                         onClick={() => setPlaylistOpen(!playlistOpen)}
                     >
                         <QueueMusicIcon aria-hidden="true" />
@@ -2625,6 +2651,8 @@ export default function App({
                     </button>
                     <button
                         className={`button secondary ${metricsOpen ? 'active' : ''}`}
+                        title={tr('声学概览')}
+                        aria-label={tr('声学概览')}
                         onClick={() => {
                             setMetricsOpen(!metricsOpen);
                             setMetricsCollapsed(false);
@@ -2635,23 +2663,27 @@ export default function App({
                         <span className="button-label">{tr('声学概览')}</span>
                     </button>
                     <div className="session-actions">
-                        {playState === 'playing' && transport.activeId === null ? (
-                            <button className="button danger" onClick={stop}>
+                        {recording ? (
+                            <button className="button danger" onClick={stop} title={sourceTitle}>
                                 <StopIcon aria-hidden="true" />
                                 {tr('停止')}
                             </button>
                         ) : (
-                            <button
-                                className="button primary"
-                                onClick={() => {
-                                    setPlayState('loading-mic');
-                                    onStartMicrophone();
-                                }}
+                            <MicrophoneControl
+                                mic={mic}
+                                tr={tr}
                                 disabled={playState !== 'stopped'}
-                            >
-                                <span className="record-icon" />
-                                <span className="button-label">{tr('麦克风')}</span>
-                            </button>
+                                start={() => {
+                                    setPlayState('loading-mic');
+                                    onStartMicrophone(mic.deviceId);
+                                }}
+                                onSelect={() => {
+                                    if (micIdle) {
+                                        setSourceName('麦克风');
+                                        setStatusMessage('点击麦克风开始新的录音分段');
+                                    }
+                                }}
+                            />
                         )}
                         {transport.activeId !== null && (
                             <button
@@ -2735,6 +2767,17 @@ export default function App({
                 </div>
             </header>
 
+            {showMicWarning && (
+                <div className="mic-warning" role="alert">
+                    {tr(micWarning)}
+                    <button
+                        aria-label={tr('关闭提示')}
+                        onClick={() => setDismissedWarning(micWarning)}
+                    >
+                        <CloseIcon aria-hidden="true" />
+                    </button>
+                </div>
+            )}
             <main className="workspace">
                 <aside
                     ref={playlistRef}

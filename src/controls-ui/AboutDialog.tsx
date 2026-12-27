@@ -221,7 +221,12 @@ function Results({ report }: { report: QualityReport }) {
     );
 }
 
-function Assessment({ busy }: { busy: boolean }) {
+interface AssessmentProps {
+    busy: boolean;
+    deviceId: string;
+}
+
+function Assessment({ busy, deviceId }: AssessmentProps) {
     const [running, setRunning] = useState(false);
     const [progress, setProgress] = useState<Progress>();
     const [info, setInfo] = useState<CaptureInfo>();
@@ -237,6 +242,7 @@ function Assessment({ busy }: { busy: boolean }) {
         setError('');
         setRunning(true);
         cancel.current = startQualityCheck(
+            deviceId,
             setInfo,
             setProgress,
             (result) => {
@@ -338,7 +344,11 @@ function Assessment({ busy }: { busy: boolean }) {
     );
 }
 
-export default function AboutDialog({ busy, onClose }: { busy: boolean; onClose: () => void }) {
+export default function AboutDialog({
+    busy,
+    deviceId,
+    onClose,
+}: AssessmentProps & { onClose: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [testing, setTesting] = useState(false);
     const title = t(testing ? '录音质量检测' : '关于 Spectro Pro');
@@ -373,7 +383,7 @@ export default function AboutDialog({ busy, onClose }: { busy: boolean; onClose:
                     </button>
                 </header>
                 {testing ? (
-                    <Assessment busy={busy} />
+                    <Assessment busy={busy} deviceId={deviceId} />
                 ) : (
                     <ScrollArea label={title}>
                         <About open={() => setTesting(true)} />

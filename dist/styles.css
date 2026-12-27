@@ -170,7 +170,7 @@ select:focus-visible {
     z-index: 30;
     top: 0;
     display: grid;
-    grid-template-columns: auto minmax(200px, 1fr) auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
     min-height: 76px;
     flex: 0 0 auto;
@@ -507,6 +507,106 @@ select:focus-visible {
     float: right;
     color: #61a8ff;
     content: '✓';
+}
+
+.mic-control {
+    position: relative;
+    display: flex;
+    min-width: 0;
+}
+
+.mic-control .button.mic-start {
+    flex: 1;
+    padding-inline: 12px;
+    border-radius: 10px 0 0 10px;
+}
+
+.mic-control .button.mic-toggle {
+    flex: 0 0 34px;
+    padding: 0;
+    border-radius: 0 10px 10px 0;
+    border-left-color: rgba(255, 255, 255, 0.4);
+}
+
+.mic-control .mic-toggle[aria-expanded='true'] {
+    filter: brightness(0.9);
+}
+
+.mic-control .mic-toggle > svg {
+    width: 20px;
+    height: 20px;
+}
+
+.topbar:has(.mic-options) {
+    z-index: 80;
+}
+
+.mic-options {
+    width: min(300px, calc(100vw - 16px));
+    max-height: min(420px, calc(100dvh - 150px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    font-size: 13px;
+}
+
+.mic-options strong,
+.mic-options small {
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.mic-options button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: auto;
+    min-height: 36px;
+    padding: 8px 10px;
+    overflow-wrap: anywhere;
+    color: var(--text);
+}
+
+.mic-options .mic-access {
+    color: #78b7ff;
+    background: rgba(37, 136, 255, 0.08);
+}
+
+.mic-warning {
+    position: fixed;
+    z-index: 75;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 8px 10px 8px 16px;
+    font-size: 13px;
+    background: var(--panel-raised);
+    color: var(--text);
+    border: 1px solid var(--red);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
+}
+
+.mic-warning button {
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    color: var(--muted);
+    cursor: pointer;
+    border: none;
+    background: transparent;
+}
+
+.mic-warning svg {
+    width: 18px;
+    height: 18px;
 }
 
 .sliders-icon,
@@ -3074,15 +3174,46 @@ html[lang='en'] .settings-tabs button {
     cursor: default;
 }
 
-@media (max-width: 1100px) {
+@media (min-width: 761px) and (max-width: 1340px) {
+    .top-actions .button.secondary,
+    .top-actions .button.playback-button {
+        padding-inline: 7px;
+    }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
     .topbar {
-        grid-template-columns: auto 1fr auto;
+        padding-inline: 12px;
+    }
+
+    .brand {
+        min-width: 154px;
+    }
+
+    .top-actions {
+        padding-left: 8px;
+    }
+
+    .top-actions .button.secondary .button-label {
+        display: none;
+    }
+
+    .top-actions .button.secondary {
+        width: 39px;
+    }
+}
+
+@media (max-width: 1250px) {
+    .topbar {
+        grid-template-columns: auto minmax(0, 1fr) auto;
     }
 
     .session-clock {
         display: none;
     }
+}
 
+@media (max-width: 1100px) {
     .metrics-panel {
         top: 86px;
         right: 12px;
@@ -3105,6 +3236,22 @@ html[lang='en'] .settings-tabs button {
 
     .source-status {
         display: none;
+    }
+
+    .source-status.mic-status {
+        display: flex;
+        position: absolute;
+        top: 12px;
+        right: 10px;
+        max-width: calc(100% - 156px);
+    }
+
+    .mic-status div span {
+        display: none;
+    }
+
+    .mic-status strong {
+        font-size: 11px;
     }
 
     .brand {
@@ -3136,6 +3283,23 @@ html[lang='en'] .settings-tabs button {
 
     .session-actions {
         display: contents;
+    }
+
+    .mic-control {
+        grid-column: span 6;
+    }
+
+    .has-playback .mic-control {
+        grid-column: span 3;
+    }
+
+    .mic-control .record-icon {
+        margin-right: 0;
+    }
+
+    .mic-options {
+        left: 0;
+        right: auto;
     }
 
     .top-actions .button.secondary {
@@ -3368,6 +3532,16 @@ html[lang='en'] .settings-tabs button {
 
     .primary-metrics strong {
         font-size: 26px;
+    }
+}
+
+@media (max-width: 600px) {
+    .has-playback .mic-control .button.mic-start {
+        padding: 0;
+    }
+
+    .has-playback .mic-start .button-label {
+        display: none;
     }
 }
 

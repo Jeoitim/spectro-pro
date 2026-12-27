@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Modern real-time acoustic visualizer for the web.",
   "scripts": {
-    "test": "npm run test:analysis",
+    "test": "npm run test:analysis && node tests/microphone.cjs",
     "test:analysis": "tsc -p tsconfig.tests.json && node .test-dist/tests/synthetic-analysis.js && node tests/wasm-acoustic.cjs && node tests/audio-import.cjs",
     "build:wasm": "node scripts/build-acoustic-wasm.cjs",
     "build": "webpack --mode=production && node scripts/prepare-sites-build.cjs",

@@ -68,6 +68,23 @@ const ENGLISH: { [key: string]: string } = {
     无法读取音频文件: 'Unable to read the audio file',
     '正在请求麦克风权限…': 'Requesting microphone permission…',
     麦克风不可用: 'Microphone unavailable',
+    选择麦克风: 'Choose microphone',
+    输入设备: 'Input device',
+    跟随浏览器默认设置: 'Use browser default',
+    上次选择的麦克风: 'Previously selected microphone',
+    授权并查看麦克风列表: 'Allow access to list microphones',
+    关闭提示: 'Dismiss',
+    请在浏览器中允许本站使用麦克风: 'Allow microphone access for this site in your browser',
+    '找不到麦克风，请连接设备或重新选择':
+        'Microphone not found. Connect a device or choose another one.',
+    '无法读取麦克风，请检查设备是否被占用': 'Cannot access microphone. Check whether it is in use.',
+    '请使用支持麦克风的浏览器并通过 HTTPS 或 localhost 打开':
+        'Use a compatible browser on HTTPS or localhost.',
+    '无法获取设备列表，请重试': 'Cannot list devices. Please try again.',
+    '所选麦克风已断开，请重新连接或选择其他设备':
+        'Selected microphone disconnected. Reconnect it or choose another device.',
+    '麦克风已断开，录音已停止。请检查设备或重新选择':
+        'Microphone disconnected. Recording stopped. Check the device or choose another one.',
     无法打开麦克风: 'Unable to open the microphone',
     '正在解码音频…': 'Decoding audio…',
     无法读取此音频: 'Unable to read this audio',

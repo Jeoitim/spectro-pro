@@ -1,5 +1,6 @@
 import { assessRecording, level, QualityReport, stages } from './recording-quality';
 import { t } from './i18n';
+import { openMicrophone, watchMicrophone } from './microphone';
 
 export interface CaptureInfo {
     settings: MediaTrackSettings;
@@ -13,6 +14,7 @@ export interface Progress {
 }
 
 export function startQualityCheck(
+    deviceId: string,
     ready: (info: CaptureInfo) => void,
     progress: (value: Progress) => void,
     complete: (report: QualityReport) => void,
@@ -20,6 +22,7 @@ export function startQualityCheck(
 ) {
     let closed = false;
     let stream: MediaStream | undefined;
+    let unwatch: (() => void) | undefined;
     let context: AudioContext | undefined;
     let processor: ScriptProcessorNode | undefined;
     let timeout: number;
@@ -34,10 +37,8 @@ export function startQualityCheck(
             processor.onaudioprocess = null;
             processor.disconnect();
         }
-        stream?.getTracks().forEach((track) => {
-            track.onended = null;
-            track.stop();
-        });
+        unwatch?.();
+        stream?.getTracks().forEach((track) => track.stop());
         void context?.close();
         processor = undefined;
         stream = undefined;
@@ -64,16 +65,7 @@ export function startQualityCheck(
         context = new (window.AudioContext || window.webkitAudioContext)();
         await context.resume();
         if (closed) return;
-        stream = await navigator.mediaDevices.getUserMedia({
-            video: false,
-            audio: {
-                echoCancellation: false,
-                noiseSuppression: false,
-                autoGainControl: false,
-                channelCount: 1,
-                sampleRate: 48000,
-            },
-        });
+        stream = await openMicrophone(deviceId, { channelCount: 1, sampleRate: 48000 });
         // Permission can resolve after the dialog has already been dismissed.
         if (closed) {
             stream.getTracks().forEach((track) => track.stop());
@@ -81,7 +73,7 @@ export function startQualityCheck(
         }
 
         const [track] = stream.getAudioTracks();
-        track.onended = interrupted;
+        unwatch = watchMicrophone(track, interrupted);
         const rate = context.sampleRate;
         ready({ rate, settings: track.getSettings?.() ?? {} });
         const source = context.createMediaStreamSource(stream);

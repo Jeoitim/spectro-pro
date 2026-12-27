@@ -62,6 +62,12 @@ At 48 kHz with a WebGL maximum texture size of at least 8192, the limits are 61 
 -   M4A uses the browser first. AAC depends on browser support. The bundled [ALAC decoder](https://www.npmjs.com/package/@mgz-dev/alac) handles 16- and 24-bit mono and stereo Apple Lossless (8–96 kHz) when native decoding fails.
 -   MP3, floating-point WAV, FLAC and other formats use the browser decoder, which may resample to the audio context rate. All decoding runs locally.
 
+## Choosing a microphone
+
+Click the arrow beside **Microphone** to choose an input or **Use browser default**. If device names are hidden, click **Allow access to list microphones** and grant access. Spectro Pro releases the microphone after listing devices. Click the main button to start recording.
+
+Your selection is saved in this browser and also applies to the recording quality check. Stop recording before switching inputs. If Spectro Pro detects a disconnection, it stops recording and keeps the captured audio in the playlist. If your chosen microphone is unavailable, reconnect it or select another device.
+
 ## Broadband and narrowband modes
 
 The mode parameters follow the Praat documentation:
