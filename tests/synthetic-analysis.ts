@@ -12,6 +12,7 @@ import {
     resampleForFormants,
 } from '../src/analysis';
 import { assessRecording, stages } from '../src/recording-quality';
+import { visibleFormant } from '../src/formant-display';
 import { translate } from '../src/i18n';
 import { Circular2DBuffer, frequencyToScale, scaleToFrequency } from '../src/math-util';
 import { detectPulseTimes } from '../src/pulse-analysis';
@@ -335,6 +336,26 @@ function testFormants() {
     });
 }
 
+function testFormantReadouts() {
+    const view = { count: 3, minimumIntensity: 0.01, minHz: 400, maxHz: 3000 };
+    const frame = {
+        formantsHz: [300, 1500, 3500, 4000],
+        formantIntensity: 0.01,
+        drawFormants: true,
+    };
+    assertNear('At visibility threshold', visibleFormant(frame, 1, view), 1500, 0);
+    if (
+        visibleFormant(frame, 0, view) !== null ||
+        visibleFormant(frame, 2, view) !== null ||
+        visibleFormant(frame, 3, { ...view, maxHz: 5500 }) !== null ||
+        visibleFormant({ ...frame, drawFormants: false }, 1, view) !== null ||
+        visibleFormant({ ...frame, formantIntensity: 0.009 }, 1, view) !== null ||
+        visibleFormant(frame, 1, { ...view, count: 0 }) !== null
+    ) {
+        throw new Error('Hidden formant leaked into the readout');
+    }
+}
+
 function testFormantLevelSelection() {
     const samples = new Float32Array(SAMPLE_RATE * 0.6);
     for (let i = 0; i < SAMPLE_RATE * 0.4; i++) {
@@ -618,6 +639,7 @@ testPitchSynchronousPulses();
 testIntensity();
 testRealtimeAnalysisPrecision();
 testFormants();
+testFormantReadouts();
 testFormantLevelSelection();
 testSpectrogramDisplayPreEmphasis();
 testFrequencyScales();

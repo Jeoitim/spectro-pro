@@ -35,6 +35,8 @@ _Waveform, spectrogram, F0, formants, and intensity tracks for the same speech s
 
 ## Spectrum and formants
 
+The F1, F2 and other track readings in Acoustic overview follow the main plot. A card shows “—” when its dot is hidden by the formant dynamic range, track count, frequency limits or layer visibility at the current time.
+
 In **Acoustic overview**, expand **Spectrum & formants** below the formant cards. Drag the blue playhead handle on the plots or the time slider in the panel to inspect a file. Dragging pauses playback and clears the selection. Microphone input uses the latest complete analysis window.
 
 - Toggle the FFT, LPC envelope and formant markers in the legend. Hover or tap to read frequency and relative level. Select a peak card to inspect its bandwidth.

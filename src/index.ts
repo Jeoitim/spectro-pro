@@ -26,6 +26,7 @@ import {
     TransportSnapshot,
     UiController,
 } from './controls-ui/App';
+import { FormantDisplay, visibleFormant } from './formant-display';
 import { t } from './i18n';
 import { Circular2DBuffer, clamp, frequencyToScale, scaleToFrequency } from './math-util';
 import { microphoneError, openMicrophone, watchMicrophone } from './microphone';
@@ -670,7 +671,12 @@ class SpectroEngine {
 
     setPlotVisibility(waveform: boolean, spectrogram: boolean) {
         this.waveformVisible = waveform;
+        const changed = this.spectrogramVisible !== spectrogram;
         this.spectrogramVisible = spectrogram;
+        if (changed) {
+            this.staticOverlayKey = '';
+            if (!spectrogram) this.refreshReadouts();
+        }
         requestAnimationFrame(() => this.resize());
     }
 
@@ -1113,7 +1119,7 @@ class SpectroEngine {
             frequencyHz: frequency,
             pitchHz: point.pitchHz,
             intensityDbSpl: point.intensityDbSpl,
-            formantsHz: point.formantsHz,
+            formantsHz: this.formantReadout(index),
         };
         this.ui.updateCursor(snapshot);
         this.overlayDirty = true;
@@ -2609,10 +2615,12 @@ class SpectroEngine {
         }
         this.sessionElapsedSeconds = firstTime + ((analyses.length - 1) * hopSize) / sampleRate;
         this.overlayDirty = true;
-        this.updateUiSnapshot(latestAnalysis);
+        this.updateUiSnapshot(this.analysisHistory.length - 1);
     }
 
-    private updateUiSnapshot(analysis: AcousticAnalysis, force: boolean = false) {
+    private updateUiSnapshot(index: number, force: boolean = false) {
+        const analysis = this.analysisHistory[index];
+        if (!analysis) return;
         const now = performance.now();
         if (!force && now - this.lastUiUpdate < 90) {
             return;
@@ -2621,11 +2629,24 @@ class SpectroEngine {
         const voiced = this.statistics.voicedFrames;
         const pitchFrames = this.statistics.pitchFrames;
         const intensityFrames = this.statistics.intensityFrames;
+        // The last live sample can fall between two LPC steps. Read the actual
+        // dot for this step, without borrowing one from an earlier quiet frame.
+        let formantIndex = index;
+        if (this.activeMediaId === null && !analysis.drawFormants) {
+            const { formantStride } = analysisCadenceForPrecision(this.realtimeAnalysisPrecision);
+            while (
+                formantIndex > Math.max(0, index - formantStride + 1) &&
+                !this.analysisHistory[formantIndex].drawFormants &&
+                this.analysisHistory[formantIndex - 1].formantsHz === analysis.formantsHz
+            ) {
+                formantIndex--;
+            }
+        }
         const snapshot: LiveSnapshot = {
             elapsedSeconds: this.sessionElapsedSeconds,
             pitchHz: analysis.pitchHz,
             intensityDbSpl: analysis.intensityDbSpl,
-            formantsHz: analysis.formantsHz,
+            formantsHz: this.formantReadout(formantIndex),
             meanPitchHz: voiced ? this.statistics.pitchSum / voiced : null,
             minPitchHz: voiced ? this.statistics.pitchMin : null,
             maxPitchHz: voiced ? this.statistics.pitchMax : null,
@@ -2653,17 +2674,9 @@ class SpectroEngine {
             this.showEmptySnapshot();
             return;
         }
-        const targetIndex =
-            cache !== undefined && !cache.complete
-                ? this.analysisIndexAtTime(this.playbackOffsetSeconds)
-                : Math.round(
-                      (this.playbackOffsetSeconds / Math.max(0.001, item.durationSeconds)) *
-                          (this.analysisHistory.length - 1)
-                  );
-        const snapshotIndex = clamp(targetIndex, 0, this.analysisHistory.length - 1);
-        const point = this.analysisHistory[snapshotIndex];
+        const snapshotIndex = this.analysisIndexAtTime(this.playbackOffsetSeconds);
         this.sessionElapsedSeconds = this.playbackOffsetSeconds;
-        this.updateUiSnapshot(point, force);
+        this.updateUiSnapshot(snapshotIndex, force);
     }
 
     private resetSession() {
@@ -2886,6 +2899,47 @@ class SpectroEngine {
         return low;
     }
 
+    private formantDisplay(visible: { start: number; end: number }): FormantDisplay {
+        let peak = 0;
+        for (let i = visible.start; i < visible.end; i++) {
+            const point = this.analysisHistory[i];
+            if (point.drawFormants || this.activeMediaId !== null) {
+                peak = Math.max(peak, point.formantIntensity);
+            }
+        }
+        return {
+            count: this.layerDisplayOptions.formantsToDisplay,
+            minimumIntensity: formantThreshold(peak, this.layerDisplayOptions.formantDynamicRangeDb),
+            minHz: this.renderParameters.minFrequencyHz || 0,
+            maxHz: this.renderParameters.maxFrequencyHz || 5500,
+        };
+    }
+
+    private formantReadout(index: number) {
+        const point = this.analysisHistory[index];
+        const visible = this.visibleHistoryRange();
+        if (
+            !this.showFormants ||
+            !this.spectrogramVisible ||
+            index < visible.start ||
+            index >= visible.end ||
+            !point.drawFormants
+        ) {
+            return point.formantsHz.map(() => null);
+        }
+        const display = this.formantDisplay(visible);
+        return point.formantsHz.map((_, i) => visibleFormant(point, i, display));
+    }
+
+    private refreshReadouts() {
+        if (this.activeMediaId !== null) {
+            this.updateSnapshotAtPlaybackOffset(true);
+        } else if (this.analysisHistory.length) {
+            this.updateUiSnapshot(this.analysisHistory.length - 1, true);
+        }
+        if (this.inspector) this.inspect(this.inspector.x, this.inspector.y);
+    }
+
     private async fillVisibleFormants(start: number, end: number, minimum: number) {
         const item = this.activeMedia();
         const mode = this.mode;
@@ -2956,7 +3010,6 @@ class SpectroEngine {
         if (results.some((r) => r.status === 'fulfilled')) {
             this.staticOverlayKey = '';
         }
-        this.updateSnapshotAtPlaybackOffset(true);
         this.overlayDirty = true;
     }
 
@@ -3030,50 +3083,26 @@ class SpectroEngine {
             staticContext.clearRect(0, 0, width, height);
             if (this.showFormants) {
                 const colors = ['#ff4f72', '#ff755e', '#ff9e61', '#ffc86b', '#ffe39a', '#fff0c7'];
-                let peak = 0;
-                for (let i = visible.start; i < visible.end; i++) {
-                    const point = this.analysisHistory[i];
-                    if (point.drawFormants || this.activeMediaId !== null)
-                        peak = Math.max(peak, point.formantIntensity);
-                }
-                const minimumVisibleFormantIntensity = formantThreshold(
-                    peak,
-                    this.layerDisplayOptions.formantDynamicRangeDb
-                );
-                void this.fillVisibleFormants(
-                    visible.start,
-                    visible.end,
-                    minimumVisibleFormantIntensity
-                );
-                const formantCount = Math.min(
-                    this.layerDisplayOptions.formantsToDisplay,
-                    this.analysisHistory[visible.end - 1]?.formantsHz.length || 0
-                );
-                for (let formantIndex = 0; formantIndex < formantCount; formantIndex += 1) {
+                const display = this.formantDisplay(visible);
+                void this.fillVisibleFormants(visible.start, visible.end, display.minimumIntensity);
+                for (let formantIndex = 0; formantIndex < display.count; formantIndex += 1) {
                     staticContext.fillStyle = colors[formantIndex % colors.length];
                     for (let index = visible.start; index < visible.end; index += 1) {
-                        const formant = this.analysisHistory[index].formantsHz[formantIndex];
-                        const withinDynamicRange =
-                            this.analysisHistory[index].formantIntensity >=
-                            minimumVisibleFormantIntensity;
-                        if (
-                            this.analysisHistory[index].drawFormants &&
-                            formant !== null &&
-                            withinDynamicRange
-                        ) {
-                            const y = frequencyY(formant);
-                            if (y >= 0 && y <= height) {
-                                staticContext.beginPath();
-                                staticContext.arc(
-                                    xForIndex(index),
-                                    y,
-                                    this.layerDisplayOptions.formantDotSize,
-                                    0,
-                                    Math.PI * 2
-                                );
-                                staticContext.fill();
-                            }
-                        }
+                        const formant = visibleFormant(
+                            this.analysisHistory[index],
+                            formantIndex,
+                            display
+                        );
+                        if (formant === null) continue;
+                        staticContext.beginPath();
+                        staticContext.arc(
+                            xForIndex(index),
+                            frequencyY(formant),
+                            this.layerDisplayOptions.formantDotSize,
+                            0,
+                            Math.PI * 2
+                        );
+                        staticContext.fill();
                     }
                 }
             }
@@ -3114,6 +3143,8 @@ class SpectroEngine {
             this.staticOverlayKey = staticKey;
             this.staticOverlayHistory = this.analysisHistory;
             this.staticOverlayLastPoint = lastPoint;
+            // While paused, a view or layer change has no playback tick to refresh the UI.
+            if (!this.isRecordingMicrophone && !this.playbackIsPlaying) this.refreshReadouts();
         }
 
         outputContext.drawImage(this.staticOverlay, 0, 0);
