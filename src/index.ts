@@ -32,7 +32,8 @@ import { Circular2DBuffer, clamp, frequencyToScale, scaleToFrequency } from './m
 import { microphoneError, openMicrophone, watchMicrophone } from './microphone';
 import { analysisLimitSeconds } from './offline-limit';
 import { getPlotSelectionTheme } from './plot-theme';
-import { SpectrogramWindowFunction } from './spectrogram';
+import { liveFrameBatch, liveViewport, recordingTail } from './live-spectrogram';
+import { fullScaleAmplitude, SpectrogramWindowFunction } from './spectrogram';
 import { RenderParameters, SpectrogramGPURenderer } from './spectrogram-render';
 import {
     offThreadAnalyzeAcoustics,
@@ -65,10 +66,8 @@ interface AnalysisPoint extends AcousticAnalysis {
 }
 
 interface ProcessRequest {
-    samples: Float32Array;
     sampleRate: number;
-    newSamples: number;
-    endTimeSeconds: number;
+    received: number;
 }
 
 interface OfflineModeCache {
@@ -78,6 +77,7 @@ interface OfflineModeCache {
     windowCount: number;
     windowSize: number;
     windowStepSize: number;
+    fullScale: number;
     fftSize: number;
     analysisRevision: number;
     dataStartSeconds: number;
@@ -372,6 +372,10 @@ class SpectroEngine {
     // Reference the existing rolling input without copying samples while collapsed.
     private liveSpectrumInput: Float32Array | null = null;
     private liveSpectrumEnd = 0;
+
+    private nextLiveFrameStart = 0;
+
+    private liveFrameCount = 0;
 
     private isRecordingMicrophone = false;
 
@@ -782,10 +786,8 @@ class SpectroEngine {
 
                 if (rollingLength >= Math.round(audioCtx.sampleRate * 0.085)) {
                     this.queueProcessing({
-                        samples: new Float32Array(rolling.subarray(0, rollingLength)),
                         sampleRate: audioCtx.sampleRate,
-                        newSamples: chunk.length,
-                        endTimeSeconds: this.sessionElapsedSeconds,
+                        received: receivedSamples,
                     });
                 }
             });
@@ -868,7 +870,9 @@ class SpectroEngine {
     }
 
     clear() {
+        const received = this.liveSpectrumEnd;
         this.resetSession();
+        if (this.isRecordingMicrophone) this.nextLiveFrameStart = received;
     }
 
     async selectMedia(id: string | null) {
@@ -1570,6 +1574,7 @@ class SpectroEngine {
         this.waveformRenderer.setOfflinePulseTimes([]);
         this.renderer.updateParameters({
             sampleRate: item.sampleRate,
+            liveFrameCount: -1,
             spectrogramDataStart: 0,
             spectrogramDataEnd: 0,
             zoom: this.renderParameters.zoom,
@@ -1704,6 +1709,9 @@ class SpectroEngine {
                 windowSize: result.options.windowSize,
                 windowStepSize: result.options.windowStepSize,
                 fftSize: config.fftSize,
+                fullScale: fullScaleAmplitude(
+                    result.options.windowSize, config.fftSize, result.options.windowFunction
+                ),
                 analysisRevision: -1,
                 dataStartSeconds: samplesStart / item.sampleRate,
                 dataEndSeconds: samplesEnd / item.sampleRate,
@@ -2160,6 +2168,8 @@ class SpectroEngine {
         this.renderer.updateParameters({
             sampleRate: item.sampleRate,
             windowSize: cache.fftSize,
+            liveFrameCount: -1,
+            fullScale: cache.fullScale,
             spectrogramDataStart: cache.complete
                 ? 0
                 : cache.dataStartSeconds / Math.max(0.001, item.durationSeconds),
@@ -2464,10 +2474,7 @@ class SpectroEngine {
 
     private queueProcessing(request: ProcessRequest) {
         if (this.processing) {
-            this.pendingRequest = {
-                ...request,
-                newSamples: request.newSamples + (this.pendingRequest?.newSamples || 0),
-            };
+            this.pendingRequest = request;
             return;
         }
         this.processRequest(request);
@@ -2481,22 +2488,19 @@ class SpectroEngine {
                 request.sampleRate,
                 this.customWindowLengthMs
             );
-            if (request.samples.length < config.windowSize) {
-                return;
-            }
-            const maximumFrames = Math.floor(request.newSamples / config.hopSize);
-            const availableFrames =
-                Math.floor((request.samples.length - config.windowSize) / config.hopSize) + 1;
-            const frameCount = Math.max(1, Math.min(maximumFrames, availableFrames));
-            const formantLookahead = Math.ceil(
-                this.analysisOptions.formantWindowLengthSeconds * request.sampleRate
+            const session = this.microphoneSession;
+            const buffer = this.spectrogramBuffer;
+            const batch = liveFrameBatch(
+                this.nextLiveFrameStart,
+                request.received,
+                config.windowSize,
+                config.hopSize,
+                Math.ceil(this.analysisOptions.formantWindowLengthSeconds * request.sampleRate)
             );
-            const samplesEnd = request.samples.length - formantLookahead;
-            const samplesLength = config.windowSize + (frameCount - 1) * config.hopSize;
-            const samplesStart = samplesEnd - samplesLength;
-            if (samplesStart < 0) {
-                return;
-            }
+            if (!batch) return;
+            // Include context for pitch, formants and pulses even if the worker fell behind.
+            const inputStart = Math.max(0, batch.start - Math.ceil(0.09 * request.sampleRate));
+            const samples = recordingTail(this.recordingChunks, request.received - inputStart);
             const analysisBatchSequence = this.liveAnalysisBatchSequence;
             this.liveAnalysisBatchSequence += 1;
             const smoothPrecision = this.realtimeAnalysisPrecision === 'smooth';
@@ -2505,9 +2509,9 @@ class SpectroEngine {
             const calculateFormants =
                 this.showFormants && (!smoothPrecision || analysisBatchSequence % 4 === 0);
             const result = await offThreadGenerateSpectrogram(
-                request.samples,
-                samplesStart,
-                samplesLength,
+                samples,
+                batch.start - inputStart,
+                batch.length,
                 {
                     windowSize: config.windowSize,
                     fftSize: config.fftSize,
@@ -2524,6 +2528,10 @@ class SpectroEngine {
                 },
                 analysisCadenceForPrecision(this.realtimeAnalysisPrecision)
             );
+            // A stopped session or a new window configuration invalidates in-flight work.
+            if (session !== this.microphoneSession || buffer !== this.spectrogramBuffer) return;
+            this.nextLiveFrameStart = batch.nextStart;
+            this.liveFrameCount += result.windowCount;
             const previousAnalysis = this.analysisHistory[this.analysisHistory.length - 1];
             if (previousAnalysis !== undefined) {
                 for (const analysis of result.analyses) {
@@ -2545,17 +2553,13 @@ class SpectroEngine {
                 windowSize: config.fftSize,
             });
             this.spectrogramBuffer.enqueue(result.spectrogram);
-            this.renderer.updateSpectrogram(this.spectrogramBuffer);
+            this.renderer.updateSpectrogram(buffer, result.windowCount >= buffer.width);
             this.updateLiveSpectrogramDataRange();
-            const inputStartTimeSeconds =
-                request.endTimeSeconds - request.samples.length / request.sampleRate;
+            // The worker owns the transferred array. Use original PCM indices for timing.
             this.waveformRenderer.appendLivePulseTimes(
-                result.pulseTimes.map((time) => inputStartTimeSeconds + time)
+                result.pulseTimes.map((time) => inputStart / request.sampleRate + time)
             );
-            const firstCentreSample = samplesStart + config.windowSize / 2;
-            const firstTimeSeconds =
-                request.endTimeSeconds -
-                (request.samples.length - firstCentreSample) / request.sampleRate;
+            const firstTimeSeconds = (batch.start + config.windowSize / 2) / request.sampleRate;
             this.pushAnalyses(
                 result.analyses,
                 firstTimeSeconds,
@@ -2707,6 +2711,9 @@ class SpectroEngine {
     }
 
     private clearVisualHistory() {
+        this.nextLiveFrameStart = this.liveSpectrumEnd;
+        this.liveFrameCount = 0;
+        this.pendingRequest = null;
         this.analysisHistory = [];
         this.selection = null;
         this.playbackRange = null;
@@ -2725,6 +2732,8 @@ class SpectroEngine {
         this.timeOffset = 0;
         this.renderer.updateParameters({
             timeOffset: 0,
+            liveFrameCount: 0,
+            fullScale: fullScaleAmplitude(config.windowSize, config.fftSize, this.windowFunction),
             spectrogramDataStart: 0,
             spectrogramDataEnd: 1,
         });
@@ -2741,6 +2750,7 @@ class SpectroEngine {
         this.renderer.updateParameters({
             spectrogramDataStart: 0,
             spectrogramDataEnd: dataEnd,
+            liveFrameCount: this.liveFrameCount,
         });
     }
 
@@ -2864,6 +2874,14 @@ class SpectroEngine {
             cache === undefined || item === null
                 ? config.hopSize / this.sampleRate
                 : cache.windowStepSize / item.sampleRate;
+        if (!item && this.liveFrameCount) {
+            const width = this.spectrogramBuffer.width;
+            const zoom = Math.max(1, this.renderParameters.zoom || 1);
+            const view = liveViewport(this.liveFrameCount, width, this.canvas.width, zoom, this.timeOffset);
+            const last = this.analysisHistory[this.analysisHistory.length - 1];
+            const endSeconds = last.timeSeconds + (0.5 - width * view.offset) * hopSeconds;
+            return { startSeconds: endSeconds - (width / zoom) * hopSeconds, endSeconds };
+        }
         const lastVisiblePoint = this.analysisHistory[Math.max(0, visible.end - 1)];
         const endSeconds =
             lastVisiblePoint === undefined

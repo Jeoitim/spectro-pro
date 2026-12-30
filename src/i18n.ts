@@ -345,8 +345,15 @@ const ENGLISH: { [key: string]: string } = {
     动态范围: 'Dynamic range',
     预加重: 'Pre-emphasis',
     动态压缩: 'Dynamic compression',
-    '以可见区域的峰值为参考。增大动态范围可显示更弱的信号。预加重以 1 kHz 为基准。动态压缩为 0 时关闭，为 1 时将每个非静音帧的峰值对齐。':
-        'Levels are relative to the visible peak. A wider range reveals weaker signals. Pre-emphasis is relative to 1 kHz. Compression is off at 0 and aligns all non-silent frame peaks at 1.',
+    '语谱颜色基准': 'Spectrogram level reference',
+    '固定数字满幅（dBFS）': 'Fixed digital full scale (dBFS)',
+    '可见区域频谱峰值（自动）': 'Visible spectral peak (auto)',
+    '以可见区域预加重后的频谱峰值为基准，平移或缩放可能改变颜色。':
+        'The visible peak after pre-emphasis sets the reference. Panning or zooming may change the colours.',
+    '满幅正弦波为 0 dBFS 参考。比较数字电平时，请将显示增益、预加重和动态压缩设为 0。':
+        'A full-scale sine wave sets the 0 dBFS reference. Set display gain, pre-emphasis and compression to zero to compare digital levels.',
+    '增大动态范围可显示更弱的信号。预加重以 1 kHz 为基准。动态压缩为 0 时关闭，为 1 时将每个非静音帧的峰值对齐。':
+        'A wider range reveals weaker signals. Pre-emphasis is relative to 1 kHz. Compression is off at 0 and aligns all non-silent frame peaks at 1.',
     显示频率上限: 'Display frequency ceiling',
     显示频率下限: 'Display frequency floor',
     频率刻度: 'Frequency scale',

@@ -697,7 +697,7 @@ export default function App({
     const [selectedMetric, setSelectedMetric] = useState<MetricSelection>('pitch');
     // Legacy percentages have no equivalent dB reference.
     const [spectrogramDisplay, setSpectrogramDisplay] = useState(
-        saved.spectrogramDisplay ?? DEFAULT_SPECTROGRAM_DISPLAY
+        { ...DEFAULT_SPECTROGRAM_DISPLAY, ...saved.spectrogramDisplay }
     );
     const [zoom, setZoom] = useState(saved.zoom ?? 1);
     const [minFrequency, setMinFrequency] = useState(saved.minFrequency ?? 0);
@@ -1167,7 +1167,7 @@ export default function App({
             setWaveformLineWidth(profile.waveformLineWidth);
             setWaveformZeroLine(profile.waveformZeroLine);
             setWaveformPulses(profile.waveformPulses);
-            setSpectrogramDisplay(profile.spectrogramDisplay ?? DEFAULT_SPECTROGRAM_DISPLAY);
+            setSpectrogramDisplay({ ...DEFAULT_SPECTROGRAM_DISPLAY, ...profile.spectrogramDisplay });
             setMinFrequency(profile.minFrequency);
             setMaxFrequency(profile.maxFrequency);
             setBroadbandScale(profile.broadbandScale);
@@ -3900,6 +3900,28 @@ export default function App({
                                     }
                                 />
                             </label>
+                            <div className="select-row one">
+                                <label>
+                                    {tr('语谱颜色基准')}
+                                    <select
+                                        value={sourceProfileMode === 'file' && spectrogramDisplay.fileAutoScale
+                                            ? 'visible' : 'full-scale'}
+                                        disabled={sourceProfileMode === 'live'}
+                                        onChange={(event) => {
+                                            const fileAutoScale = event.target.value === 'visible';
+                                            setSpectrogramDisplay((current) => ({ ...current, fileAutoScale }));
+                                        }}
+                                    >
+                                        <option value="full-scale">{tr('固定数字满幅（dBFS）')}</option>
+                                        <option value="visible">{tr('可见区域频谱峰值（自动）')}</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <p className="setting-help">
+                                {tr(sourceProfileMode === 'file' && spectrogramDisplay.fileAutoScale
+                                    ? '以可见区域预加重后的频谱峰值为基准，平移或缩放可能改变颜色。'
+                                    : '满幅正弦波为 0 dBFS 参考。比较数字电平时，请将显示增益、预加重和动态压缩设为 0。')}
+                            </p>
                             {spectrogramControls.map(([key, label, min, max, step, unit]) => {
                                 const value = spectrogramDisplay[key];
                                 const formatted =
@@ -3932,7 +3954,7 @@ export default function App({
                             })}
                             <p className="setting-help">
                                 {tr(
-                                    '以可见区域的峰值为参考。增大动态范围可显示更弱的信号。预加重以 1 kHz 为基准。动态压缩为 0 时关闭，为 1 时将每个非静音帧的峰值对齐。'
+                                    '增大动态范围可显示更弱的信号。预加重以 1 kHz 为基准。动态压缩为 0 时关闭，为 1 时将每个非静音帧的峰值对齐。'
                                 )}
                             </p>
                             <label className="setting">

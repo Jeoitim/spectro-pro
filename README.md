@@ -39,6 +39,12 @@ The current release is intended as a visual and teaching tool. It does not aim t
 -   PNG export of the current spectrogram view
 -   Fully local processing: audio never leaves the browser
 
+## Spectrogram level reference
+
+In **Settings → Spectrogram**, live input uses a fixed digital full-scale reference. Files and completed recordings default to the maximum pre-emphasized spectral amplitude in the visible time and frequency range. Choose **Fixed digital full scale (dBFS)** to keep the same reference while panning, zooming or comparing files.
+
+The fixed reference compensates for window gain and FFT padding. A full-scale sine centred on an FFT bin is the nominal 0 dBFS reference. Set display gain, pre-emphasis and compression to zero for level comparisons and use the same analysis settings. Windowing and frequency interpolation can reduce measured peaks. The colours describe spectral amplitude, not waveform RMS or calibrated sound pressure.
+
 ## Spectrum and formants
 
 The F1, F2 and other track readings in Acoustic overview follow the main plot. A card shows “—” when its dot is hidden by the formant dynamic range, track count, frequency limits or layer visibility at the current time.

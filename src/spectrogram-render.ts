@@ -1,5 +1,6 @@
 import { colorRamp, Gradient, HEATED_METAL_GRADIENT } from './color-util';
 import { Circular2DBuffer, frequencyToScale, lerp, scaleToFrequency } from './math-util';
+import { liveViewport } from './live-spectrogram';
 import FragmentShader from './shaders/fragment.glsl';
 import VertexShader from './shaders/vertex.glsl';
 import { Scale } from './spectrogram';
@@ -10,6 +11,9 @@ import {
 } from './spectrogram-display';
 
 export interface RenderParameters extends SpectrogramDisplay {
+    // Negative for offline data. Live counts continue beyond one ring revolution.
+    liveFrameCount: number;
+    fullScale: number;
     zoom: number;
     timeOffset: number;
     minFrequencyHz: number;
@@ -80,7 +84,7 @@ export class SpectrogramGPURenderer {
 
     private currentScaleRange: [number, number] = [0, 0];
 
-    private readonly framePeaks = new SpectrogramPeaks();
+    private framePeaks: SpectrogramPeaks | null = null;
 
     private readonly peakTexture: WebGLTexture;
 
@@ -112,6 +116,7 @@ export class SpectrogramGPURenderer {
         peaksUniform: WebGLUniformLocation;
         displayUniform: WebGLUniformLocation;
         referenceUniform: WebGLUniformLocation;
+        liveFramesPerPixelUniform: WebGLUniformLocation;
         zoomUniform: WebGLUniformLocation;
         timeOffsetUniform: WebGLUniformLocation;
     };
@@ -182,6 +187,10 @@ export class SpectrogramGPURenderer {
             displayUniform: this.getUniformLocation(
                 program,
                 FragmentShader.uniforms.uDisplay.variableName
+            ),
+            liveFramesPerPixelUniform: this.getUniformLocation(
+                program,
+                FragmentShader.uniforms.uLiveFramesPerPixel.variableName
             ),
             referenceUniform: this.getUniformLocation(
                 program,
@@ -281,7 +290,19 @@ export class SpectrogramGPURenderer {
             this.program.zoomUniform,
             this.resizeHandlerZoomOverride * this.currentZoom
         );
-        this.ctx.uniform1f(this.program.timeOffsetUniform, this.currentTimeOffset);
+        const count = this.parameters!.liveFrameCount;
+        const view =
+            count < 0
+                ? null
+                : liveViewport(
+                      count,
+                      this.spectrogramWidth,
+                      this.canvas.width,
+                      this.resizeHandlerZoomOverride * this.currentZoom,
+                      this.currentTimeOffset
+                  );
+        this.ctx.uniform1f(this.program.liveFramesPerPixelUniform, view?.framesPerPixel ?? 0);
+        this.ctx.uniform1f(this.program.timeOffsetUniform, view?.offset ?? this.currentTimeOffset);
 
         this.ctx.activeTexture(this.ctx.TEXTURE0);
         this.ctx.bindTexture(this.ctx.TEXTURE_2D, this.spectrogramTexture);
@@ -312,9 +333,13 @@ export class SpectrogramGPURenderer {
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, this.peakTexture);
         gl.uniform1i(this.program.peaksUniform, 3);
+        const autoScale = p.liveFrameCount < 0 && p.fileAutoScale;
+        const needsPeaks = autoScale || p.dynamicCompression > 0;
+        if (!needsPeaks) this.framePeaks = null;
+        else if (!this.framePeaks) this.framePeaks = new SpectrogramPeaks();
         if (
             this.buffer &&
-            this.framePeaks.update(
+            this.framePeaks?.update(
                 this.buffer,
                 this.framesPerRow,
                 peakHz,
@@ -335,12 +360,15 @@ export class SpectrogramGPURenderer {
                 this.framePeaks.values
             );
         }
-        const peak = this.framePeaks.visiblePeak(
-            this.resizeHandlerZoomOverride * this.currentZoom,
-            this.currentTimeOffset,
-            p.spectrogramDataStart,
-            p.spectrogramDataEnd
-        );
+        const peak =
+            autoScale && this.framePeaks
+                ? this.framePeaks.visiblePeak(
+                      this.resizeHandlerZoomOverride * this.currentZoom,
+                      this.currentTimeOffset,
+                      p.spectrogramDataStart,
+                      p.spectrogramDataEnd
+                  )
+                : p.fullScale;
         gl.uniform2f(this.program.referenceUniform, peak, peakHz);
         gl.uniform4f(
             this.program.displayUniform,
@@ -371,6 +399,12 @@ export class SpectrogramGPURenderer {
 
     public updateParameters(parameters: Partial<RenderParameters>) {
         const newParameters: RenderParameters = {
+            liveFrameCount: parameters.liveFrameCount ?? this.parameters?.liveFrameCount ?? -1,
+            fullScale: parameters.fullScale ?? this.parameters?.fullScale ?? 1,
+            fileAutoScale:
+                parameters.fileAutoScale ??
+                this.parameters?.fileAutoScale ??
+                DEFAULT_SPECTROGRAM_DISPLAY.fileAutoScale,
             gainDb:
                 parameters.gainDb ?? this.parameters?.gainDb ?? DEFAULT_SPECTROGRAM_DISPLAY.gainDb,
             dynamicRangeDb:
@@ -459,6 +493,7 @@ export class SpectrogramGPURenderer {
         circular2dQueue: Circular2DBuffer<Float32Array>,
         forceFullRender: boolean = false
     ) {
+        if (forceFullRender && this.parameters!.liveFrameCount >= 0) this.framePeaks = null;
         this.buffer = circular2dQueue;
         const previousStart = this.lastSpectrogramStart;
         const previousLength = this.lastSpectrogramLength;
@@ -522,35 +557,15 @@ export class SpectrogramGPURenderer {
                 this.ctx.FLOAT,
                 circular2dQueue.data
             );
-        } else if (circular2dQueue.start !== this.lastSpectrogramStart) {
-            if (circular2dQueue.start >= this.lastSpectrogramStart) {
-                this.updateSpectrogramPartial(
-                    circular2dQueue.height,
-                    circular2dQueue.start - this.lastSpectrogramStart,
-                    this.lastSpectrogramStart,
-                    circular2dQueue.data
-                );
-            } else {
-                this.updateSpectrogramPartial(
-                    circular2dQueue.height,
-                    circular2dQueue.start,
-                    0,
-                    circular2dQueue.data
-                );
-                this.updateSpectrogramPartial(
-                    circular2dQueue.height,
-                    circular2dQueue.width - this.lastSpectrogramStart,
-                    this.lastSpectrogramStart,
-                    circular2dQueue.data
-                );
-            }
-        } else if (circular2dQueue.length > this.lastSpectrogramLength) {
-            this.updateSpectrogramPartial(
-                circular2dQueue.height,
-                circular2dQueue.length - this.lastSpectrogramLength,
-                this.lastSpectrogramLength,
-                circular2dQueue.data
-            );
+        } else {
+            // The first wrap can both fill the tail AND advance the ring start.
+            const { width, height, start, length, data } = circular2dQueue;
+            const added =
+                length - previousLength + ((start - this.lastSpectrogramStart + width) % width);
+            const first = (this.lastSpectrogramStart + previousLength) % width;
+            const tail = Math.min(added, width - first);
+            if (tail > 0) this.updateSpectrogramPartial(height, tail, first, data);
+            if (added > tail) this.updateSpectrogramPartial(height, added - tail, 0, data);
         }
 
         // Only expose the decorative backdrop before a spectrum is available.

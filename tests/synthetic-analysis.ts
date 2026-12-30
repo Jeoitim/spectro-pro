@@ -17,7 +17,8 @@ import { translate } from '../src/i18n';
 import { Circular2DBuffer, frequencyToScale, scaleToFrequency } from '../src/math-util';
 import { detectPulseTimes } from '../src/pulse-analysis';
 import { displayWeights, SpectrogramPeaks } from '../src/spectrogram-display';
-import { generateSpectrogram, Scale, SpectrogramWindowFunction } from '../src/spectrogram';
+import { fullScaleAmplitude, generateSpectrogram, Scale, SpectrogramWindowFunction } from '../src/spectrogram';
+import { liveFrameBatch, liveViewport, recordingTail } from '../src/live-spectrogram';
 import {
     amplitudeToDbfs,
     amplitudeToDbspl,
@@ -376,6 +377,71 @@ function testFormantLevelSelection() {
     assertNear('Include weak frame at 60 dB', selected(60), 2, 0);
 }
 
+function testLiveSpectrogram() {
+    for (const sampleRate of [44100, 48000]) {
+        for (const duration of [0.005, 0.03, 0.1]) {
+            const windowSize = Math.round(duration * sampleRate);
+            const hop = Math.round(windowSize / 4);
+            const fftSize = 2 ** Math.ceil(Math.log2(windowSize));
+            const lookahead = Math.ceil(0.025 * sampleRate);
+            const samples = new Float32Array(deterministicNoise(24576));
+            const options = { sampleRate, windowSize, fftSize, windowStepSize: hop, scaleSize: 32 };
+            const offline = generateSpectrogram(samples, 0, samples.length - lookahead, options);
+            let cursor = 0;
+            let received = 0;
+            let frames = 0;
+            const chunks: Float32Array[] = [];
+            // Include callbacks that produce no frame and a backlog longer than 180 ms.
+            for (const blocks of [1, 1, 4, 1, 12, 2, 3]) {
+                for (let i = 0; i < blocks; i++) {
+                    chunks.push(samples.slice(received, received + 1024));
+                    received += 1024;
+                }
+                const batch = liveFrameBatch(cursor, received, windowSize, hop, lookahead);
+                if (!batch) continue;
+                const start = Math.max(0, batch.start - 1024);
+                const input = recordingTail(chunks, received - start);
+                const result = generateSpectrogram(input, batch.start - start, batch.length, options);
+                const offset = frames * options.scaleSize;
+                if (result.spectrogram.some((v, i) => v !== offline.spectrogram[offset + i])) {
+                    throw new Error('Live spectrum diverged from contiguous PCM');
+                }
+                frames += result.windowCount;
+                cursor = batch.nextStart;
+            }
+            assertNear('Live frame count', frames, offline.windowCount, 0);
+            assertNear('No lost hop remainder', cursor, frames * hop, 0);
+        }
+    }
+    for (const [windowSize, fftSize] of [[240, 256], [1440, 2048]]) {
+        const bin = fftSize / 8;
+        for (const shape of ['gaussian', 'hanning', 'rectangular'] as const) {
+            const ref = fullScaleAmplitude(windowSize, fftSize, shape);
+            for (const gain of [1, 0.1, 0.001]) {
+                const pcm = Float32Array.from({ length: windowSize }, (_, i) =>
+                    gain * Math.sin(2 * Math.PI * bin * i / fftSize)
+                );
+                const { spectrogram } = generateSpectrogram(pcm, 0, windowSize, {
+                    windowSize, fftSize, sampleRate: SAMPLE_RATE, windowFunction: shape,
+                });
+                assertNear('Fixed dBFS tone', 20 * Math.log10(spectrogram[bin] / ref),
+                    20 * Math.log10(gain), 0.01);
+            }
+        }
+    }
+    for (const capacity of [1067, 6400]) {
+        for (const width of [1080, 1280, 1600]) {
+            for (const count of [5, capacity - 3, capacity + 14, 10000001]) {
+                const view = liveViewport(count, capacity, width, 1.5, 0.1);
+                const position = (count - view.offset * capacity) / view.framesPerPixel;
+                assertNear('Stable pixel grid', position, Math.round(position), 1e-7);
+                assertNear('Bounded scroll error', position, (count - 0.1 * capacity) /
+                    view.framesPerPixel, 0.500001);
+            }
+        }
+    }
+}
+
 function testSpectrogramDisplayPreEmphasis() {
     // The FFT cache should not bake in a second pre-emphasis filter.
     const peakForTone = (frequencyHz: number) => {
@@ -641,6 +707,7 @@ testRealtimeAnalysisPrecision();
 testFormants();
 testFormantReadouts();
 testFormantLevelSelection();
+testLiveSpectrogram();
 testSpectrogramDisplayPreEmphasis();
 testFrequencyScales();
 testWaveformDisplayMath();

@@ -40,6 +40,47 @@ interface SpectrogramFramePlan {
     normalization: number;
 }
 
+function analysisWindow(
+    effectiveWindowSize: number,
+    fftSize: number,
+    windowFunction: SpectrogramWindowFunction
+) {
+    const padding = Math.floor((fftSize - effectiveWindowSize) / 2);
+    const windowWeights = new Float32Array(fftSize);
+    const denominator = Math.max(1, effectiveWindowSize - 1);
+    const midpoint = denominator / 2;
+    for (let index = 0; index < effectiveWindowSize; index += 1) {
+        const centered = midpoint === 0 ? 0 : (index - midpoint) / midpoint;
+        let weight = 1;
+        if (windowFunction === 'hamming') {
+            weight = 0.54 - 0.46 * Math.cos((2 * Math.PI * index) / denominator);
+        } else if (windowFunction === 'bartlett') {
+            weight = Math.max(0, 1 - Math.abs(centered));
+        } else if (windowFunction === 'welch') {
+            weight = Math.max(0, 1 - centered ** 2);
+        } else if (windowFunction === 'hanning') {
+            weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / denominator);
+        } else if (windowFunction === 'gaussian') {
+            weight = Math.exp(-0.5 * (centered / 0.4) ** 2);
+        }
+        windowWeights[padding + index] = weight;
+    }
+
+    return windowWeights;
+}
+
+// transformFrame and plan.normalization together divide the DFT by fftSize.
+// A unit-peak, bin-centred sinusoid splits its amplitude between ±frequency.
+// Include zero padding in the divisor, but only the actual window in the sum.
+export function fullScaleAmplitude(
+    windowSize: number,
+    fftSize: number,
+    windowFunction: SpectrogramWindowFunction
+) {
+    const weights = analysisWindow(windowSize, fftSize, windowFunction);
+    return weights.reduce((sum, weight) => sum + weight, 0) / (2 * fftSize);
+}
+
 function createFramePlan(
     fftSize: number,
     effectiveWindowSize: number,
@@ -62,27 +103,7 @@ function createFramePlan(
         bitReversedIndices[index] = reversed;
     }
 
-    const padding = Math.floor((fftSize - effectiveWindowSize) / 2);
-    const windowWeights = new Float32Array(fftSize);
-    const denominator = Math.max(1, effectiveWindowSize - 1);
-    const midpoint = denominator / 2;
-    for (let index = 0; index < effectiveWindowSize; index += 1) {
-        const centered = midpoint === 0 ? 0 : (index - midpoint) / midpoint;
-        let weight = 1;
-        if (windowFunction === 'hamming') {
-            weight = 0.54 - 0.46 * Math.cos((2 * Math.PI * index) / denominator);
-        } else if (windowFunction === 'bartlett') {
-            weight = Math.max(0, 1 - Math.abs(centered));
-        } else if (windowFunction === 'welch') {
-            weight = Math.max(0, 1 - centered ** 2);
-        } else if (windowFunction === 'hanning') {
-            weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / denominator);
-        } else if (windowFunction === 'gaussian') {
-            weight = Math.exp(-0.5 * (centered / 0.4) ** 2);
-        }
-        windowWeights[padding + index] = weight;
-    }
-
+    const windowWeights = analysisWindow(effectiveWindowSize, fftSize, windowFunction);
     const lowerBins = new Uint32Array(scaleSize);
     const upperBins = new Uint32Array(scaleSize);
     const binFractions = new Float32Array(scaleSize);

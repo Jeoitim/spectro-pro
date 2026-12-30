@@ -1,6 +1,7 @@
 import { Circular2DBuffer, clamp } from './math-util';
 
 export const DEFAULT_SPECTROGRAM_DISPLAY = {
+    fileAutoScale: true,
     gainDb: 0,
     dynamicRangeDb: 70,
     preEmphasisDbPerOctave: 6,
