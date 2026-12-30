@@ -1,18 +1,28 @@
-# Spectro Pro
+<h1 align="center">
+  <img src="docs/spectro-pro-icon.svg" width="88" height="88" alt=""><br>
+  Spectro Pro
+</h1>
 
-[English](README.md) | **简体中文**
+<p align="center"><strong>让声音实时可见</strong></p>
 
-[![Deploy GitHub Pages](https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml)
+<p align="center">
+  <a href="https://jeoitim.github.io/spectro-pro/">打开 Spectro Pro</a> ·
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml"><img src="https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml/badge.svg" alt="部署到 GitHub Pages"></a>
+</p>
+
+![Spectro Pro 的波形、宽带语谱图、播放列表和声学概览](docs/spectro-pro.png)
+
+*语谱图上叠加了基频、共振峰和音强曲线。右侧的声学概览显示播放头所在时刻的 FFT 频谱、LPC 包络和共振峰读数。*
 
 Spectro Pro 是一个现代、实时、易用的浏览器声学可视化工具。它在
 [calebj0seph/spectro](https://github.com/calebj0seph/spectro) 的 WebAudio、
 后台 FFT 和 WebGL 渲染基础上，增加面向语音观察的实时分析与交互界面。
 
 当前版本定位为视觉与教学工具，不以替代 Praat 或提供研究级测量为目标。
-
-![Spectro Pro 的波形、宽带语谱图、播放列表和声学概览](docs/spectro-pro.png)
-
-*语谱图上叠加了基频、共振峰和音强曲线。右侧的声学概览显示播放头所在时刻的 FFT 频谱、LPC 包络和共振峰读数。*
 
 ## 功能
 

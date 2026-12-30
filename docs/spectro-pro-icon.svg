@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39" width="96" height="96">
+  <title>Spectro Pro</title>
+  <!-- Standalone version of the app's .brand-mark on its dark toolbar. -->
+  <defs>
+    <linearGradient id="tile" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop stop-color="#1c4676"/>
+      <stop offset="1" stop-color="#202949"/>
+    </linearGradient>
+    <linearGradient id="bar" x2="0" y2="1">
+      <stop stop-color="#45d8e7"/>
+      <stop offset="1" stop-color="#5179ff"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-40%" width="220%" height="180%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <g id="wave">
+      <rect x="8.5" y="15" width="2" height="9" rx="1"/>
+      <rect x="13.5" y="9.5" width="2" height="20" rx="1"/>
+      <rect x="18.5" y="5" width="2" height="29" rx="1"/>
+      <rect x="23.5" y="9.5" width="2" height="20" rx="1"/>
+      <rect x="28.5" y="15" width="2" height="9" rx="1"/>
+    </g>
+  </defs>
+  <rect x=".5" y=".5" width="38" height="38" rx="10.5" fill="url(#tile)" stroke="#315790"/>
+  <use href="#wave" fill="#2588ff" filter="url(#glow)"/>
+  <use href="#wave" fill="url(#bar)"/>
+</svg>

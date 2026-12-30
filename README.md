@@ -1,16 +1,26 @@
-# Spectro Pro
+<h1 align="center">
+  <img src="docs/spectro-pro-icon.svg" width="88" height="88" alt=""><br>
+  Spectro Pro
+</h1>
 
-**English** | [简体中文](README.zh-CN.md)
+<p align="center"><strong>See your voice in real time.</strong></p>
 
-[![Deploy GitHub Pages](https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml)
+<p align="center">
+  <a href="https://jeoitim.github.io/spectro-pro/">Open Spectro Pro</a> ·
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-Spectro Pro is a modern, real-time acoustic visualizer that runs in the browser. Building on [calebj0seph/spectro](https://github.com/calebj0seph/spectro)'s Web Audio capture, background FFT processing, and WebGL rendering, it adds real-time speech analysis and an interactive interface designed for inspecting spoken audio.
-
-The current release is intended as a visual and teaching tool. It does not aim to replace Praat or provide research-grade measurements.
+<p align="center">
+  <a href="https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml"><img src="https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy GitHub Pages"></a>
+</p>
 
 ![Spectro Pro showing the waveform, broadband spectrogram, playlist, and Acoustic overview panel](docs/spectro-pro.png)
 
 _Pitch, formants, and intensity are overlaid on the spectrogram. The Acoustic overview panel shows the FFT spectrum, LPC envelope, and formant readings at the playhead._
+
+Spectro Pro is a modern, real-time acoustic visualizer that runs in the browser. Building on [calebj0seph/spectro](https://github.com/calebj0seph/spectro)'s Web Audio capture, background FFT processing, and WebGL rendering, it adds real-time speech analysis and an interactive interface designed for inspecting spoken audio.
+
+The current release is intended as a visual and teaching tool. It does not aim to replace Praat or provide research-grade measurements.
 
 ## Features
 
