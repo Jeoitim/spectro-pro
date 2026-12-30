@@ -52,9 +52,11 @@ The F1, F2 and other track readings in Acoustic overview follow the main plot. A
 In **Acoustic overview**, expand **Spectrum & formants** below the formant cards. Drag the blue playhead handle on the plots or the time slider in the panel to inspect a file. Dragging pauses playback and clears the selection. Microphone input uses the latest complete analysis window.
 
 - Toggle the FFT, LPC envelope and formant markers in the legend. Hover or tap to read frequency and relative level. Select a peak card to inspect its bandwidth.
-- Zoom with the plus and minus buttons, pan with the slider, and click the frequency range to reset. The upper limit is capped at half the sample rate.
+- Zoom with the plus and minus buttons, pan with the slider, and click the frequency range to reset. The spectrum upper display limit follows the spectrogram setting (up to 20 kHz), capped by the available FFT bandwidth. With LPC enabled, the formant ceiling also limits the spectrum.
 - The panel defaults to a 30 ms effective Gaussian window, order 10 Burg LPC, a 5500 Hz ceiling and pre-emphasis from 50 Hz. Changes only recompute the current frame. The original track cards use the global settings and cached frames, so readings can differ slightly.
 - Both curves use the same resampled, pre-emphasized and windowed samples. The envelope and markers share one Burg fit, with gain estimated from the prediction residual. The highest level across both full-band curves is 0 dB. Use the plot to compare spectral shape. Absolute loudness across frames requires a separate level measurement.
+- **Full scale (dBFS)** uses a fixed, coherent-window-corrected one-sided FFT peak amplitude reference; a bin-centred full-scale sinusoid reads 0 dBFS. By default it disables LPC and pre-emphasis, retaining the original bandwidth up to Nyquist. Both can be enabled separately in Analysis settings; enabling LPC limits bandwidth to the formant ceiling, and enabling pre-emphasis shows filtered levels. Compare frames with identical settings. This is not a noise power spectral density or calibrated SPL.
+- The panel also displays unfiltered frame RMS (dBFS). Below −55 dBFS it warns that LPC formants may reflect noise; this heuristic is not proof of voicing or a measure of SNR.
 
 ## Recording quality check
 

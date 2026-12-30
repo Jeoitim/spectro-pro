@@ -4530,6 +4530,48 @@ html.light-ui .spectrum-panel {
     --series: var(--peaks);
 }
 
+.spectrum-reference {
+    display: flex;
+    gap: 4px;
+    margin: 8px 0;
+}
+
+.spectrum-reference button {
+    flex: 1;
+    min-height: 32px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 12px;
+}
+
+.spectrum-reference button[aria-pressed=true] {
+    border-color: var(--fft);
+    color: var(--fft);
+    opacity: 1;
+}
+
+.spectrum-level {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 8px;
+}
+
+.spectrum-warning {
+    color: var(--lpc);
+}
+
+.spectrum-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    margin: 8px 0;
+}
+
 .spectrum-layers {
     display: flex;
     flex-wrap: wrap;

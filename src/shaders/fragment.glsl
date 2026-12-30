@@ -57,13 +57,8 @@ vec2 sampleLive(float centre, float frequency, float last) {
 }
 
 void main() {
-    float sampleX = texture2D(
-        uScaleSampler,
-        vec2(
-            0.0,
-            uScaleRange.y - uScaleRange.y * vVertexTexCoord.y + uScaleRange.x * vVertexTexCoord.y
-        )
-    ).r;
+    float scalePosition = mix(uScaleRange.y, uScaleRange.x, vVertexTexCoord.y);
+    float sampleX = texture2D(uScaleSampler, vec2(0.0, scalePosition)).r;
 
     float globalSampleY = clamp(
         (vVertexTexCoord.x - 1.0) / uZoom + uSpectrogramLength - uTimeOffset,
@@ -113,6 +108,9 @@ void main() {
         intensity = 0.0;
     }
 
+    // A display range above the available FFT bandwidth contains no data.
+    // Clamping the sampler would otherwise repeat the final bin.
+    if (scalePosition > 1.0) intensity = 0.0;
     vec3 color = texture2D(uGradientSampler, vec2(0.0, intensity)).rgb;
     gl_FragColor = vec4(color.r, color.g, color.b, 1.0);
 }

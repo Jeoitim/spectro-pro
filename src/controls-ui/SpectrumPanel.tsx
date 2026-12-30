@@ -17,6 +17,9 @@ export const spectrumDefaults: SpectrumOptions = {
     order: 10,
     ceilingHz: 5500,
     preEmphasisHz: 50,
+    reference: 'relative',
+    preEmphasis: true,
+    includeLpc: true,
 };
 
 // Keep one request in flight. During scrubbing, the next read takes the newest
@@ -69,6 +72,7 @@ function useFrameSpectrum(
             window.clearTimeout(timer);
         };
     }, [enabled, read, sourceKey]);
+    useEffect(() => setResult(undefined), [settings]);
     useEffect(() => request.current?.(), [time, settings]);
     return result;
 }
@@ -81,7 +85,7 @@ const right = 344;
 const top = 24;
 const bottom = 184;
 const width = right - left;
-const y = (db: number) => top - clamp(db, -80, 0) * 2;
+
 const hzLabel = (hz: number) =>
     hz >= 1000 && hz % 100 === 0 ? hz / 1000 + 'k' : String(Math.round(hz));
 
@@ -102,14 +106,19 @@ interface PlotProps {
     frame: FrameSpectrum;
     locale: Locale;
     visible: Layers;
+    maxFrequencyHz: number;
 }
 
-function SpectrumPlot({ frame, locale, visible, view, setView }: PlotProps) {
+function SpectrumPlot({ frame, locale, visible, view, setView, maxFrequencyHz }: PlotProps) {
     const tr = (s: string) => translate(s, locale);
     const { zoom, centre } = view;
     const [cursor, setCursor] = useState<number | null>(null);
     const { fftDb, envelopeDb, binHz } = frame;
-    const ceiling = (fftDb.length - 1) * binHz;
+    const absolute = frame.reference === 'dbfs';
+    const unit = absolute ? 'dBFS' : 'dB';
+    const floor = absolute ? -120 : -80;
+    const y = (db: number) => top - (clamp(db, floor, 0) * (bottom - top)) / -floor;
+    const ceiling = Math.min(maxFrequencyHz, (fftDb.length - 1) * binHz);
     const span = ceiling / zoom;
     const start = clamp(centre * ceiling - span / 2, 0, ceiling - span);
     const end = start + span;
@@ -128,10 +137,10 @@ function SpectrumPlot({ frame, locale, visible, view, setView }: PlotProps) {
             fft: visible.fft && path(fftDb),
             lpc: visible.lpc && envelopeDb && path(envelopeDb),
         };
-    }, [fftDb, envelopeDb, binHz, start, end, span, visible.fft, visible.lpc]);
+    }, [fftDb, envelopeDb, binHz, start, end, span, visible.fft, visible.lpc, floor]);
 
     const peaks = frame.formantsHz.flatMap((hz, i) => {
-        if (hz === null || !envelopeDb) return [];
+        if (hz === null || hz > ceiling || !envelopeDb) return [];
         return [
             {
                 label: 'F' + (i + 1),
@@ -150,7 +159,9 @@ function SpectrumPlot({ frame, locale, visible, view, setView }: PlotProps) {
                   .filter((p) => Math.abs(p.px - x(cursor)) < 11)
                   .sort((a, b) => Math.abs(a.hz - cursor) - Math.abs(b.hz - cursor))[0];
     const selected = nearest?.hz ?? (cursor === null ? null : clamp(cursor, start, end));
-    const step = [100, 200, 250, 500, 1000, 1500, 2000].find((n) => n >= span / 6) ?? 2000;
+    const step =
+        [100, 200, 250, 500, 1000, 1500, 2000, 5000, 10000, 20000].find((n) => n >= span / 6) ??
+        20000;
     const ticks = [];
     for (let f = Math.ceil(start / step) * step; f <= end; f += step) ticks.push(f);
     const inspect = (event: React.PointerEvent<SVGSVGElement>) => {
@@ -193,12 +204,12 @@ function SpectrumPlot({ frame, locale, visible, view, setView }: PlotProps) {
                 }}
             >
                 <text x="4" y="12">
-                    dB
+                    {unit}
                 </text>
                 <text x="358" y="203" textAnchor="end">
                     Hz
                 </text>
-                {[0, -20, -40, -60, -80].map((db) => (
+                {Array.from({ length: 1 - floor / 20 }, (_, i) => -20 * i).map((db) => (
                     <g key={db}>
                         <text x="29" y={y(db) + 4} textAnchor="end">
                             {db}
@@ -252,12 +263,12 @@ function SpectrumPlot({ frame, locale, visible, view, setView }: PlotProps) {
                         </strong>
                         {visible.fft && (
                             <span className="fft">
-                                FFT {dbAt(fftDb, selected / binHz).toFixed(1)} dB
+                                FFT {dbAt(fftDb, selected / binHz).toFixed(1)} {unit}
                             </span>
                         )}
                         {visible.lpc && envelopeDb && (
                             <span className="lpc">
-                                LPC {dbAt(envelopeDb, selected / binHz).toFixed(1)} dB
+                                LPC {dbAt(envelopeDb, selected / binHz).toFixed(1)} {unit}
                             </span>
                         )}
                         {nearest && nearest.bandwidth !== null && (
@@ -335,6 +346,7 @@ interface Props {
     viewEnd: number;
     beginScrub: () => void;
     seek: (time: number) => void;
+    maxFrequencyHz: number;
     settings: SpectrumOptions;
     change: (value: SpectrumOptions) => void;
 }
@@ -351,6 +363,7 @@ export default function SpectrumPanel({
     viewEnd,
     beginScrub,
     seek,
+    maxFrequencyHz,
     settings,
     change,
 }: Props) {
@@ -362,10 +375,31 @@ export default function SpectrumPanel({
     const frame = reading && reading !== 'error' ? reading.spectrum : null;
     const frameTime = reading && reading !== 'error' ? reading.timeSeconds : null;
     const ready = expanded && reading !== undefined;
+    const hasScrolled = useRef(false);
     useLayoutEffect(() => {
-        if (ready) panel.current?.scrollIntoView({ block: 'start' });
-    }, [ready]);
-    const controls: [keyof SpectrumOptions, string, number, number, number, string][] = [
+        if (!expanded) hasScrolled.current = false;
+        if (ready && !hasScrolled.current) {
+            hasScrolled.current = true;
+            panel.current?.scrollIntoView({ block: 'start' });
+        }
+    }, [expanded, ready]);
+    const absolute = settings.reference === 'dbfs';
+    const includeLpc = settings.includeLpc ?? !absolute;
+    const preEmphasis = settings.preEmphasis ?? !absolute;
+    const switchMode = (reference: 'relative' | 'dbfs') => {
+        const relative = reference === 'relative';
+        change({ ...settings, reference, includeLpc: relative, preEmphasis: relative });
+        setVisible({ fft: true, lpc: true, peaks: true });
+        setView({ zoom: 1, centre: 0.5 });
+    };
+    const controls: [
+        'windowMs' | 'order' | 'ceilingHz' | 'preEmphasisHz',
+        string,
+        number,
+        number,
+        number,
+        string
+    ][] = [
         ['windowMs', '有效分析窗', 15, 50, 1, 'ms'],
         ['order', 'LPC 阶数', 6, 16, 1, ''],
         ['ceilingHz', '共振峰上限', 3500, 9000, 100, 'Hz'],
@@ -398,24 +432,49 @@ export default function SpectrumPanel({
                             />
                         </label>
                     )}
+                    <div
+                        className="spectrum-reference"
+                        role="group"
+                        aria-label={tr('幅度参考基准')}
+                    >
+                        <button
+                            aria-pressed={!absolute}
+                            onClick={() => switchMode('relative')}
+                            disabled={!absolute}
+                        >
+                            {tr('相对峰值')}
+                        </button>
+                        <button
+                            aria-pressed={absolute}
+                            onClick={() => switchMode('dbfs')}
+                            disabled={absolute}
+                        >
+                            {tr('数字满刻度')} (dBFS)
+                        </button>
+                    </div>
                     <div className="spectrum-layers">
-                        {layers.map((key) => (
-                            <button
-                                key={key}
-                                className={key}
-                                aria-pressed={visible[key]}
-                                onClick={() => setVisible({ ...visible, [key]: !visible[key] })}
-                            >
-                                <i />
-                                {tr(layerNames[key])}
-                            </button>
-                        ))}
+                        {layers
+                            .filter((key) => includeLpc || key === 'fft')
+                            .map((key) => (
+                                <button
+                                    key={key}
+                                    className={key}
+                                    aria-pressed={visible[key]}
+                                    onClick={() => setVisible({ ...visible, [key]: !visible[key] })}
+                                >
+                                    <i />
+                                    {tr(layerNames[key])}
+                                </button>
+                            ))}
                     </div>
                     {frame ? (
                         <SpectrumPlot
                             frame={frame}
+                            maxFrequencyHz={maxFrequencyHz}
                             locale={locale}
-                            visible={visible}
+                            visible={
+                                includeLpc ? visible : { ...visible, lpc: false, peaks: false }
+                            }
                             view={view}
                             setView={setView}
                         />
@@ -432,8 +491,20 @@ export default function SpectrumPanel({
                             )}
                         </div>
                     )}
+                    {frame && (
+                        <div className="spectrum-level">
+                            <span>RMS {frame.rmsDbfs.toFixed(1)} dBFS</span>
+                            {includeLpc && frame.lowEnergy && (
+                                <span className="spectrum-warning" role="status">
+                                    {tr('低能量帧：共振峰可能来自底噪，结果可靠性较低。')}
+                                </span>
+                            )}
+                        </div>
+                    )}
                     <div className="spectrum-method">
-                        <span>FFT / Burg LPC · {settings.windowMs} ms</span>
+                        <span>
+                            FFT{includeLpc ? ' / Burg LPC' : ''} · {settings.windowMs} ms
+                        </span>
                         {frameTime !== null && (
                             <time>
                                 {tr('帧中心')} {frameTime.toFixed(3)} s
@@ -444,46 +515,94 @@ export default function SpectrumPanel({
                         <summary>
                             {tr('分析参数')}
                             <span>
-                                {settings.windowMs} ms · LPC {settings.order}
+                                {settings.windowMs} ms{includeLpc ? ` · LPC ${settings.order}` : ''}
                             </span>
                         </summary>
-                        {controls.map(([key, name, min, max, step, unit]) => (
-                            <label className="setting" key={key}>
-                                <span>
-                                    {tr(name)}
-                                    <em>
-                                        {settings[key]} {unit}
-                                    </em>
-                                </span>
+                        {absolute && (
+                            <label className="spectrum-option">
                                 <input
-                                    aria-label={tr(name)}
-                                    type="range"
-                                    min={min}
-                                    max={max}
-                                    step={step}
-                                    value={settings[key]}
-                                    onChange={(e) =>
-                                        change({ ...settings, [key]: Number(e.target.value) })
-                                    }
+                                    type="checkbox"
+                                    checked={includeLpc}
+                                    onChange={(e) => {
+                                        change({ ...settings, includeLpc: e.target.checked });
+                                        setView({ zoom: 1, centre: 0.5 });
+                                    }}
                                 />
+                                {tr('启用 LPC 分析（限制频率范围）')}
                             </label>
-                        ))}
-                        <button onClick={() => change(spectrumDefaults)}>
+                        )}
+                        <label className="spectrum-option">
+                            <input
+                                type="checkbox"
+                                checked={preEmphasis}
+                                onChange={(e) =>
+                                    change({ ...settings, preEmphasis: e.target.checked })
+                                }
+                            />
+                            {tr('启用预加重')}
+                        </label>
+                        {controls
+                            .filter(
+                                ([key]) =>
+                                    (includeLpc || (key !== 'order' && key !== 'ceilingHz')) &&
+                                    (preEmphasis || key !== 'preEmphasisHz')
+                            )
+                            .map(([key, name, min, max, step, unit]) => (
+                                <label className="setting" key={key}>
+                                    <span>
+                                        {tr(name)}
+                                        <em>
+                                            {settings[key]} {unit}
+                                        </em>
+                                    </span>
+                                    <input
+                                        aria-label={tr(name)}
+                                        type="range"
+                                        min={min}
+                                        max={max}
+                                        step={step}
+                                        value={settings[key]}
+                                        onChange={(e) =>
+                                            change({ ...settings, [key]: Number(e.target.value) })
+                                        }
+                                    />
+                                </label>
+                            ))}
+                        <button
+                            onClick={() => {
+                                change({
+                                    ...spectrumDefaults,
+                                    reference: absolute ? 'dbfs' : 'relative',
+                                    includeLpc: !absolute,
+                                    preEmphasis: !absolute,
+                                });
+                                setView({ zoom: 1, centre: 0.5 });
+                            }}
+                        >
                             {tr('恢复默认参数')}
                         </button>
                     </details>
                     <p>
-                        {tr('同帧高斯窗')} · {tr('预加重起点')} {settings.preEmphasisHz} Hz
-                        {reading &&
-                            reading !== 'error' &&
-                            settings.ceilingHz > reading.sampleRate / 2 && (
-                                <span>
-                                    {' '}
-                                    · {tr('实际频率上限')} {reading.sampleRate / 2} Hz
-                                </span>
-                            )}
+                        {tr('频谱上限跟随语谱显示频率上限。')} {tr('同帧高斯窗')} ·{' '}
+                        {preEmphasis
+                            ? `${tr('预加重起点')} ${settings.preEmphasisHz} Hz`
+                            : tr('预加重已关闭')}
+                        {frame && (frame.fftDb.length - 1) * frame.binHz < maxFrequencyHz && (
+                            <span>
+                                {' '}
+                                · {tr('实际频率上限')}{' '}
+                                {Math.round((frame.fftDb.length - 1) * frame.binHz)} Hz
+                            </span>
+                        )}
                         <br />
-                        {tr('两条曲线共用帧内峰值作为 0 dB。参数仅影响本模块。')}
+                        {tr(
+                            absolute
+                                ? '以数字满刻度为参考；FFT 单边峰值幅度，适合相同分析参数下跨帧比较。开启预加重后显示滤波后的幅度。'
+                                : '两条曲线共用帧内峰值作为 0 dB。参数仅影响本模块。'
+                        )}
+                        {absolute && includeLpc && (
+                            <span> {tr('LPC 启用时，FFT 与包络共用降采样后的分析帧。')}</span>
+                        )}
                     </p>
                 </>
             )}

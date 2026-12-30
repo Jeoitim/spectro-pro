@@ -608,12 +608,13 @@ function polynomialRoots(coefficients: Float64Array) {
 function prepareFormantSignal(
     samples: Float32Array,
     sampleRate: number,
-    options: AnalysisOptions
+    options: AnalysisOptions,
+    preEmphasis = true
 ): PreparedFormantSignal {
     const targetSampleRate = Math.min(sampleRate, Math.max(2000, options.formantCeilingHz * 2));
     const resampled = resampleForFormants(samples, sampleRate, targetSampleRate);
     const emphasis = Math.exp((-2 * Math.PI * options.preEmphasisFromHz) / targetSampleRate);
-    for (let index = resampled.length - 1; index >= 1; index -= 1) {
+    for (let index = resampled.length - 1; preEmphasis && index >= 1; index -= 1) {
         resampled[index] -= emphasis * resampled[index - 1];
     }
     const sourceDurationSeconds = samples.length * (1 / sampleRate);
@@ -674,11 +675,40 @@ export function formantThreshold(peak: number, rangeDb: number) {
     return rangeDb > 0 ? peak / 10 ** (rangeDb / 10) : 0;
 }
 
+function gaussianFormantWindow(
+    prepared: PreparedFormantSignal,
+    startIndex: number,
+    endIndex: number,
+    nominalWindowLength: number
+) {
+    const actualWindowLength = endIndex - startIndex + 1;
+    const signal = new Float64Array(actualWindowLength);
+    const midpoint = 0.5 * (nominalWindowLength + 1);
+    const edge = Math.exp(-12);
+    let maximumIntensity = 0;
+    let windowSum = 0;
+    for (let index = 0; index < actualWindowLength; index += 1) {
+        const sample = prepared.samples[startIndex + index];
+        maximumIntensity = Math.max(maximumIntensity, sample * sample);
+        const praatIndex = index + 1;
+        const window =
+            (Math.exp(
+                (-48 * (praatIndex - midpoint) * (praatIndex - midpoint)) /
+                    ((nominalWindowLength + 1) * (nominalWindowLength + 1))
+            ) -
+                edge) /
+            (1 - edge);
+        windowSum += window;
+        signal[index] = sample * window;
+    }
+    return { signal, windowSum, maximumIntensity };
+}
+
 export function estimatePreparedFormants(
     prepared: PreparedFormantSignal,
     centreTimeSeconds: number,
     options: AnalysisOptions,
-    inspect?: (signal: Float64Array, polynomial: Float64Array | null) => void
+    inspect?: (signal: Float64Array, polynomial: Float64Array | null, windowSum: number) => void
 ): FormantFrameAnalysis {
     const maximumFormants = clamp(Math.round(options.maximumFormants * 2) / 2, 1, 8);
     const poleCount = Math.max(2, Math.round(maximumFormants * 2));
@@ -704,30 +734,19 @@ export function estimatePreparedFormants(
         return emptyResult();
     }
 
-    const signal = new Float64Array(actualWindowLength);
-    const midpoint = 0.5 * (nominalWindowLength + 1);
-    const edge = Math.exp(-12);
-    let maximumIntensity = 0;
-    for (let index = 0; index < actualWindowLength; index += 1) {
-        const sample = prepared.samples[startIndex + index];
-        maximumIntensity = Math.max(maximumIntensity, sample * sample);
-        const praatIndex = index + 1;
-        const window =
-            (Math.exp(
-                (-48 * (praatIndex - midpoint) * (praatIndex - midpoint)) /
-                    ((nominalWindowLength + 1) * (nominalWindowLength + 1))
-            ) -
-                edge) /
-            (1 - edge);
-        signal[index] = sample * window;
-    }
+    const { signal, windowSum, maximumIntensity } = gaussianFormantWindow(
+        prepared,
+        startIndex,
+        endIndex,
+        nominalWindowLength
+    );
     if (!(maximumIntensity > 0)) {
         return emptyResult();
     }
 
     const predictorCoefficients = praatBurgCoefficients(signal, poleCount);
     if (predictorCoefficients === null) {
-        inspect?.(signal, null);
+        inspect?.(signal, null, windowSum);
         return emptyResult(maximumIntensity);
     }
     const polynomial = new Float64Array(poleCount + 1);
@@ -736,7 +755,7 @@ export function estimatePreparedFormants(
         polynomial[index + 1] = -predictorCoefficients[index];
     }
 
-    inspect?.(signal, polynomial);
+    inspect?.(signal, polynomial, windowSum);
     const candidates = polynomialRoots(polynomial)
         .map((root) => {
             const magnitudeSquared = root.re * root.re + root.im * root.im;
@@ -785,9 +804,15 @@ export interface SpectrumOptions {
     order: number;
     ceilingHz: number;
     preEmphasisHz: number;
+    reference?: 'relative' | 'dbfs';
+    preEmphasis?: boolean;
+    includeLpc?: boolean;
 }
 
 export interface FrameSpectrum {
+    reference: 'relative' | 'dbfs';
+    rmsDbfs: number;
+    lowEnergy: boolean;
     fftDb: Float32Array;
     envelopeDb: Float32Array | null;
     binHz: number;
@@ -802,32 +827,96 @@ export function analyzeFrameSpectrum(
     sampleRate: number,
     settings: SpectrumOptions
 ): FrameSpectrum | null {
+    const reference = settings.reference ?? 'relative';
+    const absolute = reference === 'dbfs';
+    const includeLpc = settings.includeLpc ?? !absolute;
+    const preEmphasis = settings.preEmphasis ?? !absolute;
     const options = {
         ...DEFAULT_OPTIONS,
         maximumFormants: settings.order / 2,
-        formantCeilingHz: Math.min(settings.ceilingHz, sampleRate / 2),
+        // FFT-only mode retains the original bandwidth (including noise above the formant ceiling).
+        formantCeilingHz: includeLpc
+            ? Math.min(settings.ceilingHz, sampleRate / 2)
+            : sampleRate / 2,
         formantWindowLengthSeconds: settings.windowMs / 1000,
         preEmphasisFromHz: settings.preEmphasisHz,
     };
-    const prepared = prepareFormantSignal(samples, sampleRate, options);
+    const centre = samples.length / (2 * sampleRate);
+    const half = Math.floor((settings.windowMs * sampleRate) / 1000);
+    const first = Math.max(0, Math.floor(samples.length / 2) - half);
+    const last = Math.min(samples.length, Math.floor(samples.length / 2) + half);
+    let sumSquares = 0;
+    for (let i = first; i < last; i++) sumSquares += samples[i] ** 2;
+    const rmsDbfs = 10 * Math.log10(Math.max(1e-15, sumSquares / Math.max(1, last - first)));
+    // A conservative fixed digital level warning, not a voicing or SNR test.
+    const metadata = { reference, rmsDbfs, lowEnergy: rmsDbfs < -55 };
+    const prepared = prepareFormantSignal(samples, sampleRate, options, preEmphasis);
+    if (!includeLpc) {
+        const { startIndex, endIndex, nominalWindowLength } = formantWindow(
+            prepared,
+            centre,
+            options,
+            0
+        );
+        if (endIndex < startIndex) return null;
+        const { signal, windowSum } = gaussianFormantWindow(
+            prepared,
+            startIndex,
+            endIndex,
+            nominalWindowLength
+        );
+        const curves = spectrumCurves(signal, null, prepared.sampleRate, absolute, windowSum);
+        return curves && { ...metadata, ...curves, formantsHz: [], formantBandwidthsHz: [] };
+    }
+
     const inspected: { curves?: ReturnType<typeof spectrumCurves> } = {};
     const frame = estimatePreparedFormants(
         prepared,
-        samples.length / (2 * sampleRate),
+        centre,
         options,
-        (signal, polynomial) => {
-            inspected.curves = spectrumCurves(signal, polynomial, prepared.sampleRate);
+        (signal, polynomial, windowSum) => {
+            inspected.curves = spectrumCurves(
+                signal,
+                polynomial,
+                prepared.sampleRate,
+                absolute,
+                windowSum
+            );
         }
     );
+    if (!inspected.curves) {
+        if (!absolute) return null;
+        const { startIndex, endIndex, nominalWindowLength } = formantWindow(
+            prepared,
+            centre,
+            options,
+            0
+        );
+        if (endIndex < startIndex) return null;
+        const { signal, windowSum } = gaussianFormantWindow(
+            prepared,
+            startIndex,
+            endIndex,
+            nominalWindowLength
+        );
+        inspected.curves = spectrumCurves(signal, null, prepared.sampleRate, absolute, windowSum);
+    }
     if (!inspected.curves) return null;
     return {
+        ...metadata,
         ...inspected.curves,
         formantsHz: frame.formantsHz,
         formantBandwidthsHz: frame.formantBandwidthsHz,
     };
 }
 
-function spectrumCurves(signal: Float64Array, polynomial: Float64Array | null, rate: number) {
+function spectrumCurves(
+    signal: Float64Array,
+    polynomial: Float64Array | null,
+    rate: number,
+    absolute: boolean,
+    windowSum: number
+) {
     const size = 2 ** Math.ceil(Math.log2(Math.max(2048, signal.length * 2)));
     const powerSpectrum = (data: Float64Array) => {
         const padded = new Float64Array(size);
@@ -850,6 +939,20 @@ function spectrumCurves(signal: Float64Array, polynomial: Float64Array | null, r
         for (let i = 0; i < envelope.length; i++) {
             envelope[i] = residual / Math.max(1e-24, size * envelope[i]);
         }
+    }
+    if (absolute) {
+        if (!(windowSum > 0)) return null;
+        // jsfft uses a unitary DFT (1/sqrt(N)). Undo that scale and the
+        // coherent window gain; double interior amplitudes for the one-sided
+        // spectrum, but not DC or Nyquist. The result is peak amplitude dBFS.
+        const scale = size / (windowSum * windowSum);
+        const decibels = (value: number, i: number) =>
+            10 * Math.log10(Math.max(1e-15, value * scale * (i === 0 || i === size / 2 ? 1 : 4)));
+        return {
+            binHz: rate / size,
+            fftDb: Float32Array.from(power, decibels),
+            envelopeDb: envelope && Float32Array.from(envelope, decibels),
+        };
     }
     let reference = 0;
     for (let i = 0; i < power.length; i++) {

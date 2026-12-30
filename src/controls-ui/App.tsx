@@ -3753,6 +3753,7 @@ export default function App({
                                 viewEnd={transport.viewEndSeconds}
                                 beginScrub={beginScrub}
                                 seek={onSeekMedia}
+                                maxFrequencyHz={maxFrequency}
                                 settings={spectrumSettings}
                                 change={setSpectrumSettings}
                             />
@@ -3964,7 +3965,7 @@ export default function App({
                                 <input
                                     type="range"
                                     min={mode === 'narrowband' ? 600 : 3000}
-                                    max={10000}
+                                    max={20000}
                                     step={100}
                                     value={maxFrequency}
                                     onChange={(event) =>

@@ -664,6 +664,45 @@ function testFrameSpectrum() {
     }
 }
 
+function testAbsoluteFrameSpectrum() {
+    const rate = 48000;
+    const settings = { windowMs: 30, order: 10, ceilingHz: 5500, preEmphasisHz: 50, reference: 'dbfs' as const };
+    const bin = 3072; // 18 kHz at FFT size 8192: above the old 10 kHz display limit.
+    const tone = Float32Array.from({ length: 4800 }, (_, i) =>
+        Math.sin(2 * Math.PI * bin * i / 8192)
+    );
+    const frame = analyzeFrameSpectrum(tone, rate, settings)!;
+    if (frame.envelopeDb || frame.formantsHz.length || frame.reference !== 'dbfs') {
+        throw new Error('Full scale mode should bypass LPC by default');
+    }
+    assertNear('Absolute spectrum Nyquist', frame.binHz * (frame.fftDb.length - 1), rate / 2, 1e-6);
+    assertNear('Full scale sinusoid', frame.fftDb[bin], 0, 0.01);
+    assertNear('Full scale sinusoid RMS', frame.rmsDbfs, -3.0103, 0.01);
+    const quiet = analyzeFrameSpectrum(tone.map(x => x * 0.001), rate, settings)!;
+    assertNear('Cross-frame amplitude difference', quiet.fftDb[bin] - frame.fftDb[bin], -60, 0.01);
+    if (!quiet.lowEnergy || frame.lowEnergy) throw new Error('Incorrect low energy warning');
+    const boosted = analyzeFrameSpectrum(tone.map(x => x * 0.001), rate, { ...settings, preEmphasis: true })!;
+    const a = Math.exp(-2 * Math.PI * 50 / rate);
+    const gain = 10 * Math.log10(1 + a*a - 2*a*Math.cos(2*Math.PI*bin/8192));
+    assertNear('Pre-emphasis response', boosted.fftDb[bin] - quiet.fftDb[bin], gain, 0.01);
+    assertNear('RMS independent of pre-emphasis', boosted.rmsDbfs, quiet.rmsDbfs, 1e-6);
+    const dc = analyzeFrameSpectrum(new Float32Array(4800).fill(0.5), rate, settings)!;
+    assertNear('DC not doubled', dc.fftDb[0], -6.0206, 0.01);
+    const nyquist = analyzeFrameSpectrum(Float32Array.from({length: 4800}, (_, i) => i % 2 ? -0.5 : 0.5), rate, settings)!;
+    assertNear('Nyquist not doubled', nyquist.fftDb[nyquist.fftDb.length - 1], -6.0206, 0.01);
+    const silence = analyzeFrameSpectrum(new Float32Array(4800), rate, settings)!;
+    if (!silence.lowEnergy || silence.fftDb.some(db => db !== -150)) throw new Error('Invalid absolute silence');
+    const vowel = syntheticAllPoleVowel();
+    const lpc = analyzeFrameSpectrum(vowel, FORMANT_SAMPLE_RATE, { ...settings, includeLpc: true, preEmphasis: true });
+    const quietLpc = analyzeFrameSpectrum(vowel.map(x => x * 0.0001), FORMANT_SAMPLE_RATE, { ...settings, includeLpc: true, preEmphasis: true });
+    if (!lpc?.envelopeDb || !quietLpc?.envelopeDb || !quietLpc.lowEnergy) {
+        throw new Error('Optional absolute LPC or its low-energy warning missing');
+    }
+    assertNear('Absolute LPC gain tracks input', quietLpc.envelopeDb[300] - lpc.envelopeDb[300], -80, 0.03);
+    const relative = analyzeFrameSpectrum(vowel.map(x => x * 0.0001), FORMANT_SAMPLE_RATE, { ...settings, reference: 'relative' });
+    if (!relative?.lowEnergy) throw new Error('Relative peak normalization must not conceal low energy');
+}
+
 function testRecordingQuality() {
     const rate = 48000;
     const samples = stages.map(({ duration }) => new Float32Array(duration * rate));
@@ -698,6 +737,7 @@ function testRecordingQuality() {
 }
 
 testFrameSpectrum();
+testAbsoluteFrameSpectrum();
 testRecordingQuality();
 testPitch('yin');
 testPitch('autocorrelation');
