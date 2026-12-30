@@ -1,138 +1,123 @@
 # Spectro Pro
 
-[English](README.en.md) | **简体中文**
+**English** | [简体中文](README.zh-CN.md)
 
 [![Deploy GitHub Pages](https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Jeoitim/spectro-pro/actions/workflows/deploy-pages.yml)
 
-Spectro Pro 是一个现代、实时、易用的浏览器声学可视化工具。它在
-[calebj0seph/spectro](https://github.com/calebj0seph/spectro) 的 WebAudio、
-后台 FFT 和 WebGL 渲染基础上，增加面向语音观察的实时分析与交互界面。
+Spectro Pro is a modern, real-time acoustic visualizer that runs in the browser. Building on [calebj0seph/spectro](https://github.com/calebj0seph/spectro)'s Web Audio capture, background FFT processing, and WebGL rendering, it adds real-time speech analysis and an interactive interface designed for inspecting spoken audio.
 
-当前版本定位为视觉与教学工具，不以替代 Praat 或提供研究级测量为目标。
+The current release is intended as a visual and teaching tool. It does not aim to replace Praat or provide research-grade measurements.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-light.png">
-  <img alt="Spectro Pro 的语音波形、语谱图与实时声学轨迹" src="docs/screenshot-light.png">
-</picture>
+![Spectro Pro showing the waveform, broadband spectrogram, playlist, and Acoustic overview panel](docs/spectro-pro.png)
 
-*同一段语音在浅色与深色界面中的波形、语谱图、基频、共振峰和音强可视化。*
+_Pitch, formants, and intensity are overlaid on the spectrogram. The Acoustic overview panel shows the FFT spectrum, LPC envelope, and formant readings at the playhead._
 
-## 功能
+## Features
 
--   麦克风实时输入或播放本地音频
--   波形与语谱上下对齐显示，可分别隐藏并拖动分隔条调整高度
--   波形与语谱独立主题，含 Aurora 与 Praat 配色；整体界面支持深浅色切换
--   宽带语谱：5 ms 有效分析窗，显示 F0、LPC 共振峰和音强曲线
--   窄带语谱：30 ms 有效分析窗，显示谐波及按同一频率坐标绘制的声学曲线
--   YIN、窗函数校正自相关两种 F0 算法
--   按 Praat 定义换算的 dB SPL 参考读数
--   实时 F0、F1–F3、音强读数和会话统计
--   鼠标与触摸时间/频率取值、缩放、历史回看与配色主题
--   移动端支持轻触定位并保留十字坐标、单指拖选音频片段、双指拖动平移视图
--   可调 15–60 FPS 或无限制帧率、50%–200% 内部渲染分辨率和可选毛玻璃效果
--   精确、均衡、流畅三级实时分析精度；空格播放/暂停、方向键快速定位
--   导出当前语谱画面为 PNG
--   所有分析都在浏览器本地完成，音频不会上传
+-   Live microphone input and local audio-file playback
+-   Aligned waveform and spectrogram views with independent visibility and a resizable divider
+-   Independent waveform and spectrogram themes, including Aurora and Praat palettes, plus light and dark interface modes
+-   Broadband spectrogram with a 5 ms effective analysis window, F0, LPC formants, and intensity
+-   Narrowband spectrogram with a 30 ms effective analysis window, harmonics, and acoustic tracks plotted against the shared frequency scale
+-   YIN and window-corrected autocorrelation F0 algorithms
+-   Reference dB SPL readings calculated using Praat's definition
+-   Live F0, F1–F3, intensity readings, and session statistics
+-   Mouse and touch inspection for time and frequency, zooming, history navigation, and themes
+-   Mobile gestures: tap to move the playhead and retain crosshair readings, drag with one finger to select audio, and drag with two fingers to pan the view
+-   Adjustable 15–60 FPS or uncapped rendering, 50%–200% internal render resolution, and an optional glass effect
+-   Accurate, balanced, and smooth real-time analysis profiles; Space for play/pause and arrow keys for quick navigation
+-   PNG export of the current spectrogram view
+-   Fully local processing: audio never leaves the browser
 
-## 频谱与共振峰
+## Spectrum and formants
 
-声学概览的 F1、F2 等轨迹读数跟随主图。当前时刻没有对应的可见点时，卡片显示「—」。共振峰绘制动态范围、显示条数、频率范围和图层开关都会影响这些读数。
+The F1, F2 and other track readings in Acoustic overview follow the main plot. A card shows “—” when its dot is hidden by the formant dynamic range, track count, frequency limits or layer visibility at the current time.
 
-打开 **声学概览**，在共振峰卡片下展开 **频谱与共振峰**。导入文件后，拖动主图上的蓝色时刻线手柄或面板内的时间滑杆，可以逐帧查看频谱。拖动会暂停播放并清除选区。使用麦克风时，面板显示最近一个完整的分析窗。
+In **Acoustic overview**, expand **Spectrum & formants** below the formant cards. Drag the blue playhead handle on the plots or the time slider in the panel to inspect a file. Dragging pauses playback and clears the selection. Microphone input uses the latest complete analysis window.
 
-- 点击图例可以分别切换 FFT 频谱、LPC 包络和共振峰标记。悬停或轻触图表可查看频率和相对幅度。点击下方的峰值卡片可读取对应带宽。
-- 使用加减按钮缩放频段，放大后拖动滑杆平移。点击频率范围即可还原。显示上限不会超过音频采样率的一半。
-- 面板默认使用 30 ms 有效高斯窗、10 阶 Burg LPC、5500 Hz 上限和 50 Hz 预加重起点。调整面板参数只重算当前帧。原有轨迹卡片沿用全局设置和缓存帧，读数可能略有不同。
-- FFT 和 LPC 使用同一段重采样、预加重并加窗的信号。包络和峰值使用同一次 Burg 拟合，增益由预测残差估算。两条曲线共用全频段的帧内最高值作为 0 dB，适合比较频谱形状，不能用来比较不同帧的绝对响度。
+- Toggle the FFT, LPC envelope and formant markers in the legend. Hover or tap to read frequency and relative level. Select a peak card to inspect its bandwidth.
+- Zoom with the plus and minus buttons, pan with the slider, and click the frequency range to reset. The upper limit is capped at half the sample rate.
+- The panel defaults to a 30 ms effective Gaussian window, order 10 Burg LPC, a 5500 Hz ceiling and pre-emphasis from 50 Hz. Changes only recompute the current frame. The original track cards use the global settings and cached frames, so readings can differ slightly.
+- Both curves use the same resampled, pre-emphasized and windowed samples. The envelope and markers share one Burg fit, with gain estimated from the prediction residual. The highest level across both full-band curves is 0 dB. Use the plot to compare spectral shape. Absolute loudness across frames requires a separate level measurement.
 
-## 录音质量检测
+## Recording quality check
 
-录音时，波形上方的电平条显示最近 300 毫秒的 RMS，白线标出最近 1.5 秒的最高峰值。点按电平条可查看 Peak（最近 300 毫秒）和 Hold（最近 1.5 秒）。峰值达到 −3 dBFS 时亮黄灯，采样绝对值达到 0.999 时亮红灯。显示增益和缩放不影响判断。
+While recording, the meter above the waveform shows RMS over the last 300 ms. The white line marks the highest peak over the last 1.5 seconds. Tap the meter to see Peak (300 ms) and Hold (1.5 s). The status turns yellow at −3 dBFS and red at a sample magnitude of 0.999. Display gain and zoom do not affect these measurements.
 
-在 **设置 → 波形 → 显示录音电平** 中可隐藏整条电平表。文件模式的 **显示波形电平** 独立控制可见范围内的 Peak、RMS 和削波提示。
+Use **Settings → Waveform → Show input meter** to hide the meter. In file mode, **Show waveform levels** independently controls Peak, RMS and clipping warnings for the visible range.
 
-点击左上角 **Spectro Pro** 标志，在关于页选择 **录音质量检测**。先停止播放或录音，再点击 **开始检测** 并允许麦克风访问。准备 3 秒后依次保持安静 10 秒、平稳发 /a/ 音 5 秒、由轻到响发声 6 秒、发 /s/ 音 4 秒，最后交替说话和停顿 8 秒。检测音频仅在本机临时使用，关闭页面或取消检测会释放麦克风。
+Click the **Spectro Pro** logo in the upper left and choose **Recording quality check**. Stop playback or recording, click **Start check**, and allow microphone access. After a three-second countdown, stay quiet for 10 seconds, hold /a/ for 5 seconds, increase your volume for 6 seconds, hold /s/ for 4 seconds, then alternate speech and pauses for 8 seconds. Audio stays in memory on your device. Cancelling or leaving the check releases the microphone.
 
-报告包含安静段 RMS、噪声功率谱、估计信噪比、全程峰值和削波比例。信噪比用元音功率扣除安静段功率后与安静段功率之比估算。样本绝对值达到 0.999 即计入削波比例。工频峰值和停顿时的噪声门迹象仅为线索。浏览器报告的音轨参数可能与请求值不同，关闭语音增强也不能排除设备内部的音频处理。
+The report includes background RMS, noise power spectrum, estimated SNR, peak level and clipping percentage. SNR compares vowel power after subtracting background power to the background power. Samples with absolute amplitude of at least 0.999 count as clipped. Mains peaks and signs of gating during pauses are estimates. Reported track settings can differ from the requested values. Hardware processing may remain active even when browser speech processing is off.
 
-## 导入录音与扩选
+## Importing and expanding a selection
 
-长录音会先显示完整波形。请在波形或语谱图区拖选片段，点击 **扩选**。界面会显示可分析的时长和已选时长。范围仍过大时，可以继续拖选和扩选。点击 **返回** 回到上一级，点击 **全部** 查看整段波形。
+For a long recording, drag across the waveform or spectrogram and click **Expand**. The plot shows the current time limit and selection duration. Repeat for a smaller region if needed. **Back** restores the previous view and **All** shows the whole waveform.
 
-在 48 kHz 采样率且 WebGL 纹理尺寸上限至少为 8192 的设备上，宽带一次可分析 61 秒，窄带为 180 秒。自定义窗长和设备限制会改变可分析时长。扩选保留原始分析帧移，仅计算当前视野及边缘所需的上下文。完整的单声道波形仍需占用内存。
+At 48 kHz with a WebGL maximum texture size of at least 8192, the limits are 61 seconds in broadband mode and 180 seconds in narrowband mode. Hardware and custom windows can change the limit. Analysis keeps the original hop size and covers the visible region plus context at its edges. The decoded mono waveform still needs to fit in memory.
 
--   16、24、32 位整数 PCM WAV 以原采样率分块读取（8–96 kHz），支持扩展 WAV 和 32 位容器中的 24 位 PCM。
--   M4A 优先由浏览器解码。AAC 支持取决于浏览器。浏览器解码失败时，内置的 [ALAC 解码器](https://www.npmjs.com/package/@mgz-dev/alac) 可处理 16、24 位单声道和双声道 Apple Lossless（8–96 kHz）。
--   MP3、浮点 WAV、FLAC 等其他格式使用浏览器解码，采样率可能转换为音频上下文的采样率。所有解码都在本地完成。
+-   Integer PCM WAV at 16, 24 and 32 bits is read in blocks at the original sample rate (8–96 kHz), including extensible WAV with 24 valid bits in a 32-bit container.
+-   M4A uses the browser first. AAC depends on browser support. The bundled [ALAC decoder](https://www.npmjs.com/package/@mgz-dev/alac) handles 16- and 24-bit mono and stereo Apple Lossless (8–96 kHz) when native decoding fails.
+-   MP3, floating-point WAV, FLAC and other formats use the browser decoder, which may resample to the audio context rate. All decoding runs locally.
 
-## 选择麦克风
+## Choosing a microphone
 
-点击顶部「麦克风」右侧的箭头，选择输入设备或「跟随浏览器默认设置」。首次使用时，如果列表中没有设备名称，点击「授权并查看麦克风列表」并允许访问。列出设备后会立即释放麦克风，点击左侧主按钮才会开始录音。
+Click the arrow beside **Microphone** to choose an input or **Use browser default**. If device names are hidden, click **Allow access to list microphones** and grant access. Spectro Pro releases the microphone after listing devices. Click the main button to start recording.
 
-选择会保存在当前浏览器中，录音质量检测也会使用所选设备。录音期间如需更换设备，请先停止录音。检测到麦克风断开时，应用会停止录音并将已采集的声音保留在播放列表中。指定设备不可用时，请重新连接或手动选择其他设备。
+Your selection is saved in this browser and also applies to the recording quality check. Stop recording before switching inputs. If Spectro Pro detects a disconnection, it stops recording and keeps the captured audio in the playlist. If your chosen microphone is unavailable, reconnect it or select another device.
 
-## 宽带与窄带
+## Broadband and narrowband modes
 
-模式参数参考 Praat 文档：
+The mode parameters follow the Praat documentation:
 
--   **宽带**使用 5 ms 有效窗，对应约 260 Hz 带宽。时间分辨率较高，适合观察音节边界和共振峰运动。
--   **窄带**使用 30 ms 有效窗，对应约 43 Hz 带宽。频率分辨率较高，适合观察谐波；F0 在此模式中使用语谱图的频率坐标，可直接检查它与第一谐波的位置。
+-   **Broadband** uses a 5 ms effective window, corresponding to roughly 260 Hz bandwidth. Its higher time resolution is useful for inspecting syllable boundaries and formant movement.
+-   **Narrowband** uses a 30 ms effective window, corresponding to roughly 43 Hz bandwidth. Its higher frequency resolution is useful for inspecting harmonics. In this mode, F0 uses the spectrogram frequency scale so its position can be checked directly against the first harmonic.
 
-实际 FFT 使用不小于有效窗的最小二次幂并进行零填充。默认使用 Gaussian 窗，
-也可以选择 Rectangular、Hamming、Bartlett、Welch、Hanning 或自定义窗长。
+The actual FFT uses the smallest power of two that can contain the effective window and zero-pads the remaining samples. Gaussian is the default window; Rectangular, Hamming, Bartlett, Welch, Hanning, and custom window lengths are also available.
 
-## 关于 dB SPL
+## About dB SPL
 
-Praat 将声音强度定义为：
+Praat defines sound intensity as:
 
 ```text
 10 log10(mean(p²) / (2×10⁻⁵ Pa)²)
 ```
 
-浏览器麦克风提供的是归一化、无统一物理校准的样本。Spectro Pro 默认沿用
-Praat Sound 的计算约定，将 `1.0` 样本单位视为 `1 Pa`。因此曲线内部换算与
-Praat 公式一致，但未经声级计和麦克风标定时，绝对 dB SPL 只可作相对参考。
+Browser microphones provide normalized samples without a universal physical calibration. Spectro Pro follows Praat Sound's calculation convention and treats a sample value of `1.0` as `1 Pa`. The internal conversion therefore follows the same formula, but absolute dB SPL values should be treated as relative references unless the microphone has been calibrated against a sound-level meter.
 
-## 开发
+## Development
 
-推荐使用与本项目本地验证及 GitHub Actions 一致的 **Node.js 24**。
+Use **Node.js 24**, which matches local validation and GitHub Actions.
 
 ```bash
 npm ci
 npm start
 ```
 
-本地页面默认为 `http://localhost:9000`。
+The development server is available at `http://localhost:9000`.
 
-类型检查与生产构建：
+Run type checking and a production build with:
 
 ```bash
 npm run type-check
 npm run build
 ```
 
-## 部署
+## Deployment
 
-Spectro Pro 的分析、播放和 WebGL 绘制全部在浏览器完成，没有后端、数据库或
-服务端运行时依赖。生产构建输出为 `dist`，其中资源使用相对路径，因此可以部署
-到域名根目录或 GitHub Pages 的 `/spectro-pro/` 子路径。麦克风功能需要平台提供
-HTTPS；下列 Pages 平台均满足这一要求。
+All analysis, playback, and WebGL rendering happen in the browser. There is no backend, database, or server runtime dependency. The production build is written to `dist` with relative asset paths, so it can be hosted at a domain root or under a path such as GitHub Pages' `/spectro-pro/`. Microphone access requires HTTPS, which the platforms below provide.
 
-| 平台             | 适合程度 | 推荐用途                          | 构建配置                                                                                          |
-| ---------------- | -------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| GitHub Pages     | 很适合   | 与源码、Action 集成的公开演示站   | Action 自动执行 `npm ci`、检查、测试和构建，再发布 `dist`                                         |
-| Cloudflare Pages | 很适合   | 独立域名、预览部署和全球静态分发  | Build command: `npm run build`; Output directory: `dist`; Node.js: `24`                           |
-| EdgeOne Pages    | 适合     | 希望增加另一套 Pages/CDN 发布入口 | Framework preset: Custom; Build command: `npm run build`; Output directory: `dist`; Node.js: `24` |
+| Platform | Fit | Recommended use | Build configuration |
+| --- | --- | --- | --- |
+| GitHub Pages | Excellent | Public demo integrated with the repository and Actions | The included Action installs, checks, tests, builds, and publishes `dist` |
+| Cloudflare Pages | Excellent | Custom domains, preview deployments, and global static delivery | Build: `npm run build`; output: `dist`; Node.js: `24` |
+| EdgeOne Pages | Good | An additional Pages/CDN deployment option | Preset: Custom; build: `npm run build`; output: `dist`; Node.js: `24` |
 
 ### GitHub Pages
 
-仓库包含 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)。
-它会在每次推送 `master` 后执行类型检查、合成声学测试和生产构建，通过后发布
-`dist`；也可以在 Actions 页面手动运行。
+The repository includes [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml). Every push to `master` runs type checking, synthetic acoustic tests, and a production build before publishing `dist`. The workflow can also be started manually from Actions.
 
-首次使用时，需要在仓库 **Settings → Pages → Build and deployment** 中将
-**Source** 设为 **GitHub Actions**。之后站点地址通常为：
+For first-time setup, choose **GitHub Actions** under **Settings → Pages → Build and deployment → Source**. The site is normally published at:
 
 ```text
 https://jeoitim.github.io/spectro-pro/
@@ -140,7 +125,7 @@ https://jeoitim.github.io/spectro-pro/
 
 ### Cloudflare Pages
 
-在 Cloudflare Dashboard 的 **Workers & Pages** 中导入本 GitHub 仓库，并设置：
+Import the repository from **Workers & Pages** in the Cloudflare dashboard and use:
 
 ```text
 Production branch: master
@@ -151,13 +136,11 @@ Root directory: /
 Node.js version: 24
 ```
 
-该项目不使用前端路由，不需要额外 SPA rewrite、Pages Functions 或环境变量。
-Cloudflare Pages 会为 `master` 创建生产部署，并可为其他分支或 Pull Request 创建
-预览部署。
+The project does not use client-side routing, Pages Functions, or environment variables, so no additional rewrites are required. Cloudflare Pages can publish `master` to production and create previews for other branches and pull requests.
 
 ### EdgeOne Pages
 
-在 EdgeOne Pages 中导入 GitHub 仓库，启用 Auto Deploy，并设置：
+Import the GitHub repository into EdgeOne Pages, enable Auto Deploy, and use:
 
 ```text
 Production branch: master
@@ -169,56 +152,32 @@ Root directory: /
 Node.js version: 24
 ```
 
-不要直接采用 React preset 默认的 `build` 输出目录：Spectro Pro 使用自定义
-Webpack 配置，实际产物位于 `dist`。当前没有客户端路由，也不需要 catch-all
-规则；以后若加入路径路由，再配置所有未知路径回退到 `index.html`。
+Do not use the React preset's default `build` output directory. Spectro Pro uses a custom Webpack configuration and writes its artifacts to `dist`. There are currently no client-side routes, so a catch-all fallback is unnecessary.
 
-## 算法说明
+## Analysis notes
 
-完整的算法、公式、参数、数据流、渲染过程、已知限制和源码入口见
-[《可视化与声学分析算法》](docs/algorithm.zh-CN.md)。
+For the complete pipeline, formulas, parameters, rendering path, limitations, and source locations, see the [full algorithm guide](docs/algorithm.en.md).
 
--   语谱：可选分析窗、零填充 FFT、Web Worker 计算、WebGL 绘制；默认 Gaussian 窗
--   F0：分析前执行低通 FIR 抗混叠降采样并去除局部直流。YIN 使用差分函数、
-    累积均值归一化与抛物线插值；自相关模式使用 Hanning 窗，并以窗函数自身的
-    自相关校正边缘衰减，再对候选峰插值和轻微偏好高频候选。默认有声范围
-    75–500 Hz，最终由可调周期性阈值判断有声/无声
--   实时声学层：录音分析保留一个共振峰半窗（默认约 25 ms）的必要延迟，使
-    Gaussian 分析窗两侧都有真实样本；语谱纹理、F0/音强和共振峰采用独立缓存，
-    参数变化只更新受影响的声学层
--   渲染：画面静止时跳过 WebGL 绘制，实时帧率和内部渲染分辨率可在“性能”
-    设置中调整；遇到 GPU 占用高或滚动卡顿时可适当降低二者，并可关闭毛玻璃
--   实时计算开关：关闭 F0、共振峰或音强显示时，Worker 同时跳过对应分析链路；
-    其中共振峰包含重采样、Burg LPC 和矩阵求根，关闭后通常能释放最多计算资源
--   实时分析精度：“均衡”将 F0 降为二分之一、共振峰降为四分之一；“流畅”
-    还会让 F0 隔批、共振峰每四批计算，批内分别降为四分之一和八分之一，并在
-    间隔中复用最近结果。单帧公式、语谱更新频率和离线音频精度不变
--   共振峰：整段声音先按 Praat 方式重采样至 `2 × formant ceiling`，包括 FFT
-    抗混叠和深度 50 sinc 插值；随后整段执行 50 Hz 预加重，以 25 ms 有效
-    Gaussian 窗居中分帧，运行 Childers Burg LPC、伴随矩阵特征值求根和 Newton
-    残差校验。默认 10 个极点、5 条共振峰，并保留每条带宽和帧强度
--   音强：先减去分析窗内平均声压，再用物理时长 `6.4 / pitchFloor`、有效时长
-    `3.2 / pitchFloor` 的 Kaiser-20 窗居中加权平方声压，最后相对
-    `2×10⁻⁵ Pa` 换算为 dB SPL；静音按 Praat 语义记为 −300 dB
--   音强统计：按能量域平均后换算为 dB
+-   **Spectrogram:** selectable analysis windows, zero-padded FFT, Web Worker processing, and WebGL rendering; Gaussian is the default window.
+-   **F0:** input is locally DC-corrected and downsampled through a low-pass FIR anti-aliasing filter. YIN uses a difference function, cumulative mean normalization, and parabolic interpolation. Autocorrelation mode uses a Hanning window, corrects edge decay using the window's own autocorrelation, interpolates candidate peaks, and applies a slight preference toward higher candidates. The default voiced range is 75–500 Hz, with a configurable periodicity threshold for voiced/unvoiced decisions.
+-   **Real-time acoustic layers:** recording analysis retains the formant half-window delay required by the centered Gaussian window, about 25 ms by default. Spectrogram texture, F0/intensity, and formant results have separate caches, so parameter changes update only the affected layers.
+-   **Rendering:** WebGL drawing pauses when the view is static. Real-time frame rate and internal resolution can be reduced, and the glass effect disabled, to lower GPU use.
+-   **Live calculation switches:** hiding F0, formants, or intensity also skips that analysis chain in the Worker. Formant processing includes resampling, Burg LPC, and matrix root solving, so disabling it typically saves the most processing time.
+-   **Real-time precision:** Balanced computes F0 at half resolution and formants at quarter resolution. Smooth additionally computes F0 every other batch and formants every fourth batch, at quarter and eighth resolution respectively, reusing recent values between updates. Per-frame formulas, spectrogram refresh frequency, and offline precision remain unchanged.
+-   **Formants:** the full sound is resampled to `2 × formant ceiling` using Praat-style FFT anti-aliasing and depth-50 sinc interpolation, followed by whole-sound 50 Hz pre-emphasis. Centered frames use a 25 ms effective Gaussian window, Childers Burg LPC, companion-matrix eigenvalue roots, and Newton residual verification. Defaults are 10 poles and five formants, with bandwidth and frame-intensity values retained.
+-   **Intensity:** the window mean pressure is removed first. Mean-square pressure is then weighted by a centered Kaiser-20 window with physical duration `6.4 / pitchFloor` and effective duration `3.2 / pitchFloor`, then converted relative to `2×10⁻⁵ Pa`. Silence follows Praat semantics at −300 dB.
+-   **Intensity statistics:** averages are calculated in the energy domain and converted back to dB.
 
-这些实时估计优先保证响应速度和可视反馈。用于论文数据、临床或其他精密测量时，
-请使用经过校准的设备，并以 Praat 等专业分析工具复核。
+These real-time estimates prioritize responsiveness and visual feedback. For publications, clinical work, or other precision measurements, use calibrated hardware and verify results with Praat or another professional analysis tool.
 
-`npm test` 会检查 YIN 与校正自相关在 80–440 Hz、低幅度、缺失基频和高频干扰
-条件下的结果，验证 Kaiser 音强、减均值与静音下限，并使用官方 Praat 6.6.30
-生成的连续帧基准核对 11 kHz 和 48 kHz 输入的五条共振峰。
+`npm test` checks YIN and corrected autocorrelation across 80–440 Hz, low-amplitude signals, missing fundamentals, and high-frequency interference. It also verifies Kaiser intensity, mean removal, and the silence floor, and compares five formants against continuous-frame references generated by official Praat 6.6.30 for 11 kHz and 48 kHz inputs.
 
-## 致谢与许可
+## Credits and license
 
-Spectro Pro fork 自 Caleb Joseph 的
-[Spectro](https://github.com/calebj0seph/spectro)，保留其 Git 历史与 MIT
-许可证。算法和术语参考了 [Praat](https://www.fon.hum.uva.nl/praat/) 官方手册，
-感谢 Praat 项目及其贡献者公开、清晰地记录语音分析方法；Spectro Pro 与 Praat 是独立
-项目。项目继续以 [MIT License](LICENSE) 发布。
+Spectro Pro is forked from Caleb Joseph's [Spectro](https://github.com/calebj0seph/spectro) and retains its Git history and MIT license. Its acoustic terminology and algorithm notes also reference the official [Praat](https://www.fon.hum.uva.nl/praat/) manual; thanks to the Praat project and its contributors for documenting speech-analysis methods so clearly. Spectro Pro and Praat are independent projects. This project continues to be released under the [MIT License](LICENSE).
 
-## 文档
+## Documentation
 
--   [构建 Spectro：原作者文档中文译本](docs/making-of.zh-CN.md)
--   [Building Spectro Pro：开发历程](docs/building-spectro-pro.zh-CN.md)
--   [可视化与声学分析算法（中文）](docs/algorithm.zh-CN.md)
+-   [Building Spectro: the author's original](docs/making-of.md)
+-   [Building Spectro Pro: development story](docs/building-spectro-pro.en.md)
+-   [Visualization and acoustic analysis algorithms](docs/algorithm.en.md)

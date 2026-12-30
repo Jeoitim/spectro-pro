@@ -2,7 +2,7 @@
 
 [English](building-spectro-pro.en.md) | **简体中文**
 
-相关文档：[构建 Spectro](making-of.zh-CN.md) · [算法说明](algorithm.zh-CN.md) · [README](../README.md)
+相关文档：[构建 Spectro](making-of.zh-CN.md) · [算法说明](algorithm.zh-CN.md) · [README](../README.zh-CN.md)
 
 ## 最早只是觉得它很有趣
 

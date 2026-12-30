@@ -2,7 +2,7 @@
 
 **English** | [简体中文](algorithm.zh-CN.md)
 
-Related: [Building Spectro](making-of.md) · [Building Spectro Pro](building-spectro-pro.en.md) · [README](../README.en.md)
+Related: [Building Spectro](making-of.md) · [Building Spectro Pro](building-spectro-pro.en.md) · [README](../README.md)
 
 This document makes the complete Spectro Pro path from input samples to screen pixels public. The formulas and parameters describe the current source code. If this document ever disagrees with the implementation, the code and tests take precedence. Links to the official Praat manual are included wherever the implementation draws on Praat definitions.
 

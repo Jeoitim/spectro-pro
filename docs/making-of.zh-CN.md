@@ -2,7 +2,7 @@
 
 [English](making-of.md) | **简体中文**
 
-相关文档：[Building Spectro Pro](building-spectro-pro.zh-CN.md) · [算法说明](algorithm.zh-CN.md) · [README](../README.md)
+相关文档：[Building Spectro Pro](building-spectro-pro.zh-CN.md) · [算法说明](algorithm.zh-CN.md) · [README](../README.zh-CN.md)
 
 > 本文是作者 Caleb Joseph 的 `making-of.md` 中文译本。它记录的是早期
 > Spectro 的设计与实现思路；Spectro Pro 在此基础上增加了语音分析、更多窗口和

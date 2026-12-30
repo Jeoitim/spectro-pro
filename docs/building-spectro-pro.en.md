@@ -2,7 +2,7 @@
 
 **English** | [简体中文](building-spectro-pro.zh-CN.md)
 
-Related: [Building Spectro](making-of.md) · [Algorithms](algorithm.en.md) · [README](../README.en.md)
+Related: [Building Spectro](making-of.md) · [Algorithms](algorithm.en.md) · [README](../README.md)
 
 ## It began with curiosity
 
