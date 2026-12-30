@@ -355,6 +355,11 @@ const ENGLISH: { [key: string]: string } = {
     动态范围: 'Dynamic range',
     预加重: 'Pre-emphasis',
     动态压缩: 'Dynamic compression',
+    '整段录音频谱峰值': 'Whole-recording spectral peak',
+    '正在计算整段录音频谱峰值': 'Computing the whole-recording spectral peak',
+    '整段峰值计算失败，请切换颜色基准后重试': 'Peak scan failed. Switch the level reference and try again.',
+    '以整段录音在当前频带内预加重后的频谱峰值为基准。平移或缩放时间轴不改变颜色基准。':
+        'Use the peak after pre-emphasis in the displayed frequency band across the whole recording. Panning or zooming in time keeps the reference fixed.',
     '语谱颜色基准': 'Spectrogram level reference',
     '固定数字满幅（dBFS）': 'Fixed digital full scale (dBFS)',
     '可见区域频谱峰值（自动）': 'Visible spectral peak (auto)',

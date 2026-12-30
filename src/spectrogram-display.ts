@@ -1,7 +1,9 @@
 import { Circular2DBuffer, clamp } from './math-util';
 
+export type FileReference = 'visible' | 'recording' | 'full-scale';
+
 export const DEFAULT_SPECTROGRAM_DISPLAY = {
-    fileAutoScale: true,
+    fileReference: 'visible' as FileReference,
     gainDb: 0,
     dynamicRangeDb: 70,
     preEmphasisDbPerOctave: 6,
@@ -9,6 +11,77 @@ export const DEFAULT_SPECTROGRAM_DISPLAY = {
 };
 
 export type SpectrogramDisplay = typeof DEFAULT_SPECTROGRAM_DISPLAY;
+
+// Preserve the two choices saved by versions before the recording-wide mode.
+export function restoreSpectrogramDisplay(
+    saved?: Partial<SpectrogramDisplay> & { fileAutoScale?: boolean }
+): SpectrogramDisplay {
+    const { fileAutoScale, fileReference, ...display } = saved ?? {};
+    return {
+        ...DEFAULT_SPECTROGRAM_DISPLAY,
+        ...display,
+        fileReference:
+            fileReference === 'recording' ||
+            fileReference === 'full-scale' ||
+            fileReference === 'visible'
+                ? fileReference
+                : fileAutoScale === false
+                ? 'full-scale'
+                : 'visible',
+    };
+}
+
+// Collapse time only. Keeping unweighted maxima lets display-only changes
+// reuse the same scan without retaining a full spectrogram for a long file.
+export function accumulateBinPeaks(peaks: Float32Array, data: Float32Array) {
+    for (let i = 0; i < data.length; i += peaks.length) {
+        for (let j = 0; j < peaks.length; j++) {
+            peaks[j] = Math.max(peaks[j], data[i + j]);
+        }
+    }
+}
+
+// Preserve the offline STFT grid across chunks, including windows that
+// straddle a boundary. Only one small block of spectra is resident at a time.
+export async function scanRecordingBins(
+    sampleCount: number,
+    windowSize: number,
+    hop: number,
+    bins: number,
+    compute: (start: number, length: number) => Promise<Float32Array>,
+    report: (progress: number) => boolean
+) {
+    const peaks = new Float32Array(bins);
+    const frames = 1 + Math.floor((sampleCount - windowSize) / hop);
+    for (let first = 0; first < frames; first += 1024) {
+        const count = Math.min(1024, frames - first);
+        const data = await compute(first * hop, windowSize + (count - 1) * hop);
+        if (!report((first + count) / frames)) return null;
+        accumulateBinPeaks(peaks, data);
+    }
+    return peaks;
+}
+
+export function recordingPeak(
+    peaks: Float32Array,
+    peakHz: number,
+    minHz: number,
+    maxHz: number,
+    slope: number
+) {
+    const [first, last] = displayBins(peaks.length, peakHz, minHz, maxHz);
+    const weights = displayWeights(peaks.length, peakHz, slope);
+    let peak = 0;
+    for (let j = first; j <= last; j++) peak = Math.max(peak, peaks[j] * weights[j]);
+    return peak;
+}
+
+function displayBins(height: number, peakHz: number, minHz: number, maxHz: number) {
+    const binsPerHz = (height - 1) / peakHz;
+    const first = clamp(Math.ceil(minHz * binsPerHz), 0, height - 1);
+    const last = clamp(Math.floor(maxHz * binsPerHz), first, height - 1);
+    return [first, last];
+}
 
 export function displayWeights(bins: number, peakHz: number, slope: number) {
     const weights = new Float32Array(bins);
@@ -41,9 +114,7 @@ export class SpectrogramPeaks {
         slope: number
     ) {
         const { width, height, data, start, length } = buffer;
-        const binsPerHz = (height - 1) / peakHz;
-        const first = clamp(Math.ceil(minHz * binsPerHz), 0, height - 1);
-        const last = clamp(Math.floor(maxHz * binsPerHz), first, height - 1);
+        const [first, last] = displayBins(height, peakHz, minHz, maxHz);
         const size = Math.ceil(width / columns) * columns;
         const reset =
             this.source !== data ||

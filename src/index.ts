@@ -34,6 +34,7 @@ import { analysisLimitSeconds } from './offline-limit';
 import { getPlotSelectionTheme } from './plot-theme';
 import { liveFrameBatch, liveViewport, recordingTail } from './live-spectrogram';
 import { fullScaleAmplitude, SpectrogramWindowFunction } from './spectrogram';
+import { accumulateBinPeaks, scanRecordingBins } from './spectrogram-display';
 import { RenderParameters, SpectrogramGPURenderer } from './spectrogram-render';
 import {
     offThreadAnalyzeAcoustics,
@@ -78,6 +79,7 @@ interface OfflineModeCache {
     windowSize: number;
     windowStepSize: number;
     fullScale: number;
+    windowFunction: SpectrogramWindowFunction;
     fftSize: number;
     analysisRevision: number;
     dataStartSeconds: number;
@@ -387,6 +389,11 @@ class SpectroEngine {
 
     private visibleMediaAnalysisTimer: number | null = null;
 
+    // Edits replace the PCM array. A different window requires a fresh scan,
+    // but a different time range can share both a completed and a pending scan.
+    private recordingPeaks = new WeakMap<Float32Array, Map<string, Float32Array>>();
+    private peakScan?: { samples: Float32Array; key: string; id: string };
+
     private analysisTasks = new Map<string, AnalysisTaskSnapshot>();
 
     private acousticWasmState: AnalysisTaskSnapshot['status'] = 'pending';
@@ -531,6 +538,7 @@ class SpectroEngine {
             ...parameters,
             timeOffset: this.timeOffset,
         });
+        if (parameters.fileReference !== undefined) this.refreshRecordingPeak();
         if (parameters.zoom !== undefined || parameters.timeOffset !== undefined) {
             const activeMedia = this.activeMedia();
             if (activeMedia !== null && this.shouldDeferLongRecording(activeMedia)) {
@@ -547,6 +555,7 @@ class SpectroEngine {
         if (this.mode === mode) return;
         this.clearReturnView();
         this.saveActiveView();
+        this.cancelPeakScan();
         this.mode = mode;
         const activeMedia = this.activeMedia();
         if (activeMedia !== null) {
@@ -597,6 +606,7 @@ class SpectroEngine {
         if (!affectsCurrentMode) {
             return;
         }
+        this.cancelPeakScan();
         const activeMedia = this.activeMedia();
         if (activeMedia !== null) {
             this.stopMediaPlayback(false);
@@ -899,6 +909,7 @@ class SpectroEngine {
             this.windowFunction = file.windowFunction;
             this.analysisOptions = file.options;
         }
+        this.cancelPeakScan();
         this.activeMediaId = id;
         const view = this.activeMedia()?.views[this.mode] || { zoom: 1, timeOffset: 0 };
         this.timeOffset = view.timeOffset;
@@ -1562,6 +1573,8 @@ class SpectroEngine {
     }
 
     private displayDeferredLongRecording(item: MediaItem) {
+        this.cancelPeakScan();
+        this.renderer.setRecordingBins(null);
         item.state = 'ready';
         this.notifyMediaLibrary();
         this.sampleRate = item.sampleRate;
@@ -1658,10 +1671,10 @@ class SpectroEngine {
             const visible = this.visibleAudioRange(item);
             const startSeconds = isLongRecording ? visible.startSeconds : 0;
             const endSeconds = isLongRecording ? visible.endSeconds : item.durationSeconds;
-            const samplesStart = Math.max(
-                0,
-                Math.floor(startSeconds * item.sampleRate) - config.windowSize
-            );
+            // Align partial caches with the whole-recording FFT grid.
+            const samplesStart = Math.max(0, Math.floor(
+                (startSeconds * item.sampleRate - config.windowSize) / config.hopSize
+            ) * config.hopSize);
             const samplesEnd = Math.min(
                 item.samples.length,
                 Math.ceil(endSeconds * item.sampleRate) + config.windowSize
@@ -1709,6 +1722,7 @@ class SpectroEngine {
                 windowSize: result.options.windowSize,
                 windowStepSize: result.options.windowStepSize,
                 fftSize: config.fftSize,
+                windowFunction: result.options.windowFunction,
                 fullScale: fullScaleAmplitude(
                     result.options.windowSize, config.fftSize, result.options.windowFunction
                 ),
@@ -2140,6 +2154,84 @@ class SpectroEngine {
         }
     }
 
+    private cancelPeakScan() {
+        if (!this.peakScan) return;
+        this.analysisTasks.delete(this.peakScan.id);
+        this.peakScan = undefined;
+        this.ui.updateAnalysisTasks(Array.from(this.analysisTasks.values()));
+    }
+
+    private refreshRecordingPeak() {
+        const item = this.activeMedia();
+        const cache = item?.modes[this.mode];
+        if (!item || !cache || this.analysisHistory !== cache.analyses ||
+            this.renderParameters.fileReference !== 'recording') {
+            this.cancelPeakScan();
+            this.renderer.setRecordingBins(null);
+            return;
+        }
+        const { samples, sampleRate } = item;
+        const { windowSize, fftSize, windowStepSize, windowFunction } = cache;
+        const key = [sampleRate, windowSize, fftSize, windowStepSize, windowFunction].join('/');
+        if (this.peakScan?.samples === samples && this.peakScan.key === key) return;
+        this.cancelPeakScan();
+        let peaks = this.recordingPeaks.get(samples);
+        if (!peaks) {
+            peaks = new Map();
+            this.recordingPeaks.set(samples, peaks);
+        }
+        const saved = peaks.get(key);
+        if (saved) {
+            this.renderer.setRecordingBins(saved);
+            return;
+        }
+        if (cache.complete) {
+            const bins = new Float32Array(SPECTROGRAM_HEIGHT);
+            accumulateBinPeaks(bins, cache.spectrogram);
+            peaks.set(key, bins);
+            this.renderer.setRecordingBins(bins);
+            return;
+        }
+
+        // A long recording only has a viewport cache. Never present its local
+        // peak as the result of a whole-recording scan.
+        this.renderer.setRecordingBins(null);
+        const scan = { samples, key, id: item.id + ':recording-peak' };
+        this.peakScan = scan;
+        const current = () => this.peakScan === scan && item.samples === samples &&
+            this.activeMedia() === item && this.renderParameters.fileReference === 'recording';
+        const task = { id: scan.id, sourceName: item.name, label: '整段录音频谱峰值' };
+        const report = (progress: number) => {
+            if (!current()) return false;
+            this.updateAnalysisTask({ ...task, status: 'running', progress,
+                detail: '正在计算整段录音频谱峰值' });
+            return true;
+        };
+        report(0);
+        const options = { sampleRate, windowSize, fftSize, windowStepSize,
+            windowFunction, scaleSize: SPECTROGRAM_HEIGHT };
+        void scanRecordingBins(
+            samples.length, windowSize, windowStepSize, SPECTROGRAM_HEIGHT,
+            async (start, length) =>
+                (await offThreadGenerateEntireSpectrogram(samples, options, start, length)).spectrogram,
+            report
+        ).then((bins) => {
+            if (!bins || !current()) return;
+            peaks.set(key, bins);
+            this.renderer.setRecordingBins(bins);
+            this.updateAnalysisTask({ ...task, status: 'complete', progress: 1, detail: '完成' });
+        }).catch(() => {
+            if (!current()) return;
+            this.updateAnalysisTask({ ...task, status: 'error', progress: 1,
+                detail: '整段峰值计算失败，请切换颜色基准后重试' });
+        }).finally(() => {
+            if (this.peakScan === scan) {
+                if (current()) this.peakScan = undefined;
+                else this.cancelPeakScan();
+            }
+        });
+    }
+
     private displayMediaCache(item: MediaItem, cache: OfflineModeCache) {
         const savedView =
             this.shouldDeferLongRecording(item) && !cache.complete
@@ -2153,6 +2245,7 @@ class SpectroEngine {
         const timeOffset = clamp(savedView.timeOffset, 0, maximumOffset);
         this.sampleRate = item.sampleRate;
         this.analysisHistory = cache.analyses;
+        this.refreshRecordingPeak();
         this.waveformRenderer.setOfflineSamples(item.samples, item.sampleRate);
         this.waveformRenderer.setOfflinePulseTimes(cache.pulseTimes);
         // Offline caches are immutable. Avoid copying the full spectrogram on every pan.
@@ -2711,6 +2804,8 @@ class SpectroEngine {
     }
 
     private clearVisualHistory() {
+        this.cancelPeakScan();
+        this.renderer.setRecordingBins(null);
         this.nextLiveFrameStart = this.liveSpectrumEnd;
         this.liveFrameCount = 0;
         this.pendingRequest = null;

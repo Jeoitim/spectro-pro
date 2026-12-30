@@ -16,7 +16,10 @@ import { visibleFormant } from '../src/formant-display';
 import { translate } from '../src/i18n';
 import { Circular2DBuffer, frequencyToScale, scaleToFrequency } from '../src/math-util';
 import { detectPulseTimes } from '../src/pulse-analysis';
-import { displayWeights, SpectrogramPeaks } from '../src/spectrogram-display';
+import {
+    accumulateBinPeaks, displayWeights, recordingPeak, restoreSpectrogramDisplay,
+    scanRecordingBins, SpectrogramPeaks,
+} from '../src/spectrogram-display';
 import { fullScaleAmplitude, generateSpectrogram, Scale, SpectrogramWindowFunction } from '../src/spectrogram';
 import { liveFrameBatch, liveViewport, recordingTail } from '../src/live-spectrogram';
 import {
@@ -442,6 +445,42 @@ function testLiveSpectrogram() {
     }
 }
 
+async function testRecordingPeak() {
+    if (restoreSpectrogramDisplay().fileReference !== 'visible' ||
+        restoreSpectrogramDisplay({ fileAutoScale: false }).fileReference !== 'full-scale' ||
+        restoreSpectrogramDisplay({ fileReference: 'recording' }).fileReference !== 'recording') {
+        throw new Error('Spectrogram reference migration failed');
+    }
+    const bins = new Float32Array(3);
+    assertNear('Silent recording', recordingPeak(bins, 2000, 0, 2000, 6), 0, 0);
+    accumulateBinPeaks(bins, new Float32Array([0, 8, 1, 0, 1, 5, 0, 1, 2]));
+    assertNear('Peak outside the zoomed view', recordingPeak(bins, 2000, 0, 2000, 0), 8, 0);
+    assertNear('Weighted maximum over time', recordingPeak(bins, 2000, 0, 2000, 6),
+        5 * 10 ** (6 / 20), 1e-5);
+    assertNear('Restrict peak to display band', recordingPeak(bins, 2000, 0, 1000, 6), 8, 0);
+
+    const options = { sampleRate: 48000, windowSize: 240, fftSize: 256,
+        windowStepSize: 60, scaleSize: 64 };
+    const samples = new Float32Array(2050 * 60 + 240 + 17);
+    samples[1024 * 60 + 1] = 0.8;
+    samples[2050 * 60 + 120] = 1;
+    const expected = new Float32Array(options.scaleSize);
+    accumulateBinPeaks(expected, generateSpectrogram(samples, 0, samples.length, options).spectrogram);
+    const compute = async (start: number, length: number) =>
+        generateSpectrogram(samples, start, length, options).spectrogram;
+    const progress: number[] = [];
+    const actual = await scanRecordingBins(samples.length, 240, 60, 64, compute, (value) => {
+        progress.push(value);
+        return true;
+    });
+    if (!actual || actual.some((v, i) => v !== expected[i]) ||
+        progress.length !== 3 || progress[2] !== 1) {
+        throw new Error('Chunked spectral peak diverged from whole recording');
+    }
+    const aborted = await scanRecordingBins(samples.length, 240, 60, 64, compute, () => false);
+    if (aborted !== null) throw new Error('Cancelled scan returned a partial peak');
+}
+
 function testSpectrogramDisplayPreEmphasis() {
     // The FFT cache should not bake in a second pre-emphasis filter.
     const peakForTone = (frequencyHz: number) => {
@@ -755,4 +794,6 @@ testLiveMeter();
 testSpectrogramWindowFunctions();
 testLocalization();
 
-console.log('Synthetic pitch, SPL, formant and spectrogram checks passed.');
+testRecordingPeak().then(() => {
+    console.log('Synthetic pitch, SPL, formant and spectrogram checks passed.');
+});

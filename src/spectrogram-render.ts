@@ -8,6 +8,7 @@ import {
     DEFAULT_SPECTROGRAM_DISPLAY,
     SpectrogramDisplay,
     SpectrogramPeaks,
+    recordingPeak,
 } from './spectrogram-display';
 
 export interface RenderParameters extends SpectrogramDisplay {
@@ -83,6 +84,8 @@ export class SpectrogramGPURenderer {
     private scaleRange: [number, number] = [0, 0];
 
     private currentScaleRange: [number, number] = [0, 0];
+
+    private recordingBins: Float32Array | null = null;
 
     private framePeaks: SpectrogramPeaks | null = null;
 
@@ -326,6 +329,12 @@ export class SpectrogramGPURenderer {
         return true;
     }
 
+    public setRecordingBins(bins: Float32Array | null) {
+        if (this.recordingBins === bins) return;
+        this.recordingBins = bins;
+        this.dirty = true;
+    }
+
     private updateDisplayUniforms() {
         const p = this.parameters!;
         const gl = this.ctx;
@@ -333,7 +342,8 @@ export class SpectrogramGPURenderer {
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, this.peakTexture);
         gl.uniform1i(this.program.peaksUniform, 3);
-        const autoScale = p.liveFrameCount < 0 && p.fileAutoScale;
+        const reference = p.liveFrameCount < 0 ? p.fileReference : 'full-scale';
+        const autoScale = reference === 'visible';
         const needsPeaks = autoScale || p.dynamicCompression > 0;
         if (!needsPeaks) this.framePeaks = null;
         else if (!this.framePeaks) this.framePeaks = new SpectrogramPeaks();
@@ -368,6 +378,16 @@ export class SpectrogramGPURenderer {
                       p.spectrogramDataStart,
                       p.spectrogramDataEnd
                   )
+                : reference === 'recording'
+                ? this.recordingBins
+                    ? recordingPeak(
+                          this.recordingBins,
+                          peakHz,
+                          p.minFrequencyHz,
+                          p.maxFrequencyHz,
+                          p.preEmphasisDbPerOctave
+                      )
+                    : 0
                 : p.fullScale;
         gl.uniform2f(this.program.referenceUniform, peak, peakHz);
         gl.uniform4f(
@@ -401,10 +421,10 @@ export class SpectrogramGPURenderer {
         const newParameters: RenderParameters = {
             liveFrameCount: parameters.liveFrameCount ?? this.parameters?.liveFrameCount ?? -1,
             fullScale: parameters.fullScale ?? this.parameters?.fullScale ?? 1,
-            fileAutoScale:
-                parameters.fileAutoScale ??
-                this.parameters?.fileAutoScale ??
-                DEFAULT_SPECTROGRAM_DISPLAY.fileAutoScale,
+            fileReference:
+                parameters.fileReference ??
+                this.parameters?.fileReference ??
+                DEFAULT_SPECTROGRAM_DISPLAY.fileReference,
             gainDb:
                 parameters.gainDb ?? this.parameters?.gainDb ?? DEFAULT_SPECTROGRAM_DISPLAY.gainDb,
             dynamicRangeDb:

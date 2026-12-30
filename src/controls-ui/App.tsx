@@ -77,7 +77,7 @@ import { GLASS_AURORA_GRADIENT, GRADIENTS } from '../color-util';
 import { getActiveLocale, Locale, setActiveLocale, translate } from '../i18n';
 import { frequencyToScale } from '../math-util';
 import { Scale, SpectrogramWindowFunction } from '../spectrogram';
-import { DEFAULT_SPECTROGRAM_DISPLAY, SpectrogramDisplay } from '../spectrogram-display';
+import { DEFAULT_SPECTROGRAM_DISPLAY, FileReference, restoreSpectrogramDisplay, SpectrogramDisplay } from '../spectrogram-display';
 import { RenderParameters } from '../spectrogram-render';
 import {
     WAVEFORM_THEMES,
@@ -697,7 +697,7 @@ export default function App({
     const [selectedMetric, setSelectedMetric] = useState<MetricSelection>('pitch');
     // Legacy percentages have no equivalent dB reference.
     const [spectrogramDisplay, setSpectrogramDisplay] = useState(
-        { ...DEFAULT_SPECTROGRAM_DISPLAY, ...saved.spectrogramDisplay }
+        () => restoreSpectrogramDisplay(saved.spectrogramDisplay)
     );
     const [zoom, setZoom] = useState(saved.zoom ?? 1);
     const [minFrequency, setMinFrequency] = useState(saved.minFrequency ?? 0);
@@ -1167,7 +1167,7 @@ export default function App({
             setWaveformLineWidth(profile.waveformLineWidth);
             setWaveformZeroLine(profile.waveformZeroLine);
             setWaveformPulses(profile.waveformPulses);
-            setSpectrogramDisplay({ ...DEFAULT_SPECTROGRAM_DISPLAY, ...profile.spectrogramDisplay });
+            setSpectrogramDisplay(restoreSpectrogramDisplay(profile.spectrogramDisplay));
             setMinFrequency(profile.minFrequency);
             setMaxFrequency(profile.maxFrequency);
             setBroadbandScale(profile.broadbandScale);
@@ -3905,22 +3905,25 @@ export default function App({
                                 <label>
                                     {tr('语谱颜色基准')}
                                     <select
-                                        value={sourceProfileMode === 'file' && spectrogramDisplay.fileAutoScale
-                                            ? 'visible' : 'full-scale'}
+                                        value={sourceProfileMode === 'file'
+                                            ? spectrogramDisplay.fileReference : 'full-scale'}
                                         disabled={sourceProfileMode === 'live'}
                                         onChange={(event) => {
-                                            const fileAutoScale = event.target.value === 'visible';
-                                            setSpectrogramDisplay((current) => ({ ...current, fileAutoScale }));
+                                            const fileReference = event.target.value as FileReference;
+                                            setSpectrogramDisplay((current) => ({ ...current, fileReference }));
                                         }}
                                     >
                                         <option value="full-scale">{tr('固定数字满幅（dBFS）')}</option>
                                         <option value="visible">{tr('可见区域频谱峰值（自动）')}</option>
+                                        <option value="recording">{tr('整段录音频谱峰值')}</option>
                                     </select>
                                 </label>
                             </div>
                             <p className="setting-help">
-                                {tr(sourceProfileMode === 'file' && spectrogramDisplay.fileAutoScale
+                                {tr(sourceProfileMode === 'file' && spectrogramDisplay.fileReference === 'visible'
                                     ? '以可见区域预加重后的频谱峰值为基准，平移或缩放可能改变颜色。'
+                                    : sourceProfileMode === 'file' && spectrogramDisplay.fileReference === 'recording'
+                                    ? '以整段录音在当前频带内预加重后的频谱峰值为基准。平移或缩放时间轴不改变颜色基准。'
                                     : '满幅正弦波为 0 dBFS 参考。比较数字电平时，请将显示增益、预加重和动态压缩设为 0。')}
                             </p>
                             {spectrogramControls.map(([key, label, min, max, step, unit]) => {
